@@ -18,7 +18,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import audio, db, engines, events, notes, plaud, profiles, settings, system, transcripts
+from . import audio, db, engines, events, notes, plaud, profiles, settings, system, transcripts, writers
 
 LANES = {"download": "io", "transcribe": "compute", "model": "compute", "note": "claude", "revise": "claude"}
 
@@ -409,18 +409,21 @@ def run_note(job: dict) -> dict:
     skills = {s["key"]: s for s in notes.list_skills()}
     if p["skill"] not in skills:
         raise RuntimeError(f"Skill introuvable : {p['skill']}")
-    ws = notes.prepare_workspace(rec, p)
+    writer = writers.get(p.get("writer") or settings.get().get("writer"))
+    writers.ready_or_raise(writer["key"])
+    engine = writer["engine"]
+    ws = notes.prepare_workspace(rec, p, engine)
     nid = db.create_note(recording_id=rid, job_id=jid, skill=p["skill"], format=p["format"],
-                         template=p.get("template"), workdir=str(ws), status="running")
+                         template=p.get("template"), workdir=str(ws), status="running", writer=writer["key"])
     events.publish("note", db.get_note(nid))
     _update(jid, stage="Préparation du dossier de travail", progress=0.02, result=json.dumps({"note_id": nid}))
-    runner = notes.NoteRun(jid, lambda **f: _update(jid, **f), lambda line: _log(jid, line))
+    runner = notes.NoteRun(jid, lambda **f: _update(jid, **f), lambda line: _log(jid, line), writer=writer["key"])
     _running[jid] = runner
     try:
         if settings.MOCK:
             _mock_claude(ws, runner)
         else:
-            runner.run(ws, notes.build_prompt(p, rec))
+            runner.run(ws, notes.build_prompt(p, rec, engine), fmt=p["format"])
         _check(jid)
         pdf, src = notes.publish_output(rec, p, ws, skills[p["skill"]]["label"])
     except BaseException:
@@ -430,7 +433,7 @@ def run_note(job: dict) -> dict:
     finally:
         _running.pop(jid, None)
     db.update_note(nid, status="done", pdf_path=str(pdf) if pdf else None, source_path=str(src) if src else None,
-                   session_id=runner.session_id, cost_usd=runner.cost)
+                   session_id=runner.session_id, cost_usd=runner.cost, tokens=runner.tokens)
     events.publish("note", db.get_note(nid))
     if runner.result_text:
         _log(jid, "✓ " + runner.result_text[:300])
@@ -447,16 +450,24 @@ def run_revise(job: dict) -> dict:
     ws = Path(note["workdir"])
     db.update_note(nid, status="running")
     events.publish("note", db.get_note(nid))
-    runner = notes.NoteRun(jid, lambda **f: _update(jid, **f), lambda line: _log(jid, line))
+    writer = writers.get(note.get("writer") or "claude")
+    if not settings.MOCK:
+        writers.ready_or_raise(writer["key"])
+    runner = notes.NoteRun(jid, lambda **f: _update(jid, **f), lambda line: _log(jid, line), writer=writer["key"])
     _running[jid] = runner
-    target = "recompile jusqu'à un PDF sans erreur" if note["format"] == "pdf" else "mets à jour notes.md"
+    if note["format"] != "pdf":
+        target = "mets à jour notes.md"
+    elif writer["engine"] == "claude":
+        target = "recompile jusqu'à un PDF sans erreur"
+    else:
+        target = "mets à jour notes.tex (Notepin Studio s'occupe de la compilation)"
     prompt = (f"Retouche la note selon cette demande de l'utilisateur, puis {target} :\n\n"
               + job["params"]["feedback"].strip())
     try:
         if settings.MOCK:
             _mock_claude(ws, runner)
         else:
-            runner.run(ws, prompt, resume=note["session_id"])
+            runner.run(ws, prompt, resume=note["session_id"], fmt=note["format"])
         _check(jid)
         skills = {s["key"]: s for s in notes.list_skills()}
         label = skills.get(note["skill"], {}).get("label", note["skill"])

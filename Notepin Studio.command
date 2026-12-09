@@ -107,29 +107,51 @@ setup_venv() {
 }
 setup_venv
 
-# 3. Claude Code, qui rédige les notes
-if ! command -v claude >/dev/null 2>&1; then
-  bold "Claude Code (la commande « claude ») n'est pas installé. C'est lui qui rédige les notes."
-  if ask "L'installer avec l'installateur officiel ?"; then
+# 3. Qui rédige les notes : Claude, ChatGPT, ou une clé API (réglable ensuite dans Réglages, Rédaction)
+mkdir -p data
+set_writer() { .venv/bin/python -c "from app import settings; settings.update({'writer': '$1'})" >/dev/null 2>&1; }
+
+setup_claude() {
+  if ! command -v claude >/dev/null 2>&1; then
+    bold "Installation de Claude Code (l'outil qui fait rédiger Claude)…"
     curl -fsSL https://claude.ai/install.sh | bash
     export PATH="$HOME/.local/bin:$PATH"
   fi
-fi
-mkdir -p data
-if command -v claude >/dev/null 2>&1 && [[ ! -f data/.claude-ok ]]; then
+  command -v claude >/dev/null 2>&1 || { echo "Claude Code n'a pas pu être installé : réessaie depuis Réglages, Rédaction."; return; }
   if security find-generic-password -s "Claude Code-credentials" >/dev/null 2>&1 || [[ -f "$HOME/.claude/.credentials.json" ]]; then
-    touch data/.claude-ok      # déjà connecté
-  else
-    bold "Connexion de Claude Code à ton compte Claude (une seule fois)"
-    echo "Il faut un abonnement Claude (Pro ou Max) : c'est Claude qui rédige les notes."
-    echo "Claude Code va s'ouvrir dans cette fenêtre :"
-    echo "  1. choisis la connexion avec ton compte Claude et valide dans le navigateur ;"
-    echo "  2. une fois connecté, tape /exit puis Entrée pour revenir ici."
-    if ask "Lancer la connexion maintenant ?"; then
-      claude </dev/tty
-    fi
-    if ask "Es-tu bien connecté (ne plus demander) ?"; then touch data/.claude-ok; fi
+    return                     # déjà connecté
   fi
+  bold "Connexion de Claude Code à ton compte Claude (une seule fois)"
+  echo "Claude Code va s'ouvrir dans cette fenêtre :"
+  echo "  1. choisis la connexion avec ton compte Claude et valide dans le navigateur ;"
+  echo "  2. une fois connecté, tape /exit puis Entrée pour revenir ici."
+  if ask "Lancer la connexion maintenant ?"; then claude </dev/tty; fi
+}
+
+setup_codex() {
+  if ! command -v codex >/dev/null 2>&1; then
+    bold "Installation de Codex (l'outil d'OpenAI qui fait rédiger ChatGPT)…"
+    brew install codex || { echo "Codex n'a pas pu être installé : réessaie depuis Réglages, Rédaction."; return; }
+  fi
+  if codex login status >/dev/null 2>&1; then return; fi
+  bold "Connexion de Codex à ton compte ChatGPT (une seule fois)"
+  echo "Une page s'ouvre dans le navigateur : choisis « Sign in with ChatGPT » et valide."
+  codex login </dev/tty
+}
+
+if [[ ! -f data/.writer-ok && ! -f data/.claude-ok ]]; then
+  bold "Qui rédigera tes notes ?"
+  echo "  1. Claude, avec ton abonnement Claude (Pro ou Max)       [conseillé]"
+  echo "  2. ChatGPT, avec ton abonnement ChatGPT (Plus, Pro…)"
+  echo "  3. Autre : clé API (OpenAI, Anthropic, Mistral, Gemini…) ou modèle local gratuit"
+  echo "     Ça se règle ensuite dans l'interface : Réglages, Rédaction des notes."
+  read -r -p "Ton choix [1] : " choice
+  case "$choice" in
+    2) setup_codex; set_writer codex ;;
+    3) echo "D'accord : ouvre Réglages, Rédaction des notes, une fois l'interface ouverte." ;;
+    *) setup_claude; set_writer claude ;;
+  esac
+  touch data/.writer-ok
 fi
 
 # 4. Connexion Plaud (une seule fois)

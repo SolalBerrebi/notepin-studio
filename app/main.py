@@ -15,7 +15,8 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, db, engines, events, jobs, notes, plaud, profiles, settings, support, system, transcripts, updater
+from . import (__version__, db, engines, events, jobs, keychain, notes, plaud, profiles, settings, support, system,
+               transcripts, updater, writers)
 
 SYNC_STATE: dict = {"ok": None, "at": None, "error": None, "auth_required": False,
                     "running": False, "user": None, "count": 0, "new": 0}
@@ -185,6 +186,8 @@ def state() -> dict:
         "models": _models_payload(),
         "skills": notes.list_skills(),
         "profiles": profiles.all_profiles(),
+        "writers": writers.status(),
+        "api_presets": writers.API_PRESETS,
         "templates": notes.list_templates(),
         "system": system.static_info(),
         "tools": system.tools(),
@@ -330,7 +333,7 @@ async def make_note(rid: str, request: Request) -> dict:
         raise HTTPException(404)
     if rec["transcript_status"] != "done":
         raise HTTPException(400, "Transcris d'abord l'enregistrement.")
-    params = {k: body.get(k) for k in ("skill", "format", "template", "instructions", "note_language") if body.get(k)}
+    params = {k: body.get(k) for k in ("skill", "format", "template", "instructions", "note_language", "writer") if body.get(k)}
     return {"job_id": jobs.enqueue(rid, "note", params)}
 
 
@@ -522,6 +525,50 @@ def restart() -> dict:
     return {"restarting": True}
 
 
+# ---------------- note writers (Claude, ChatGPT, API) ----------------
+
+@app.get("/api/writers")
+async def writers_status() -> dict:
+    loop = asyncio.get_running_loop()
+    return {"writers": await loop.run_in_executor(None, writers.status, True), "presets": writers.API_PRESETS}
+
+
+@app.post("/api/writers/key")
+async def writers_key(request: Request) -> dict:
+    """Save ({account, key}) or delete ({account, key: ""}) an API key in the macOS keychain."""
+    body = await request.json()
+    account = str(body.get("account") or "")
+    if account != "anthropic" and not (account.startswith("api:") and account[4:] in writers.API_PRESETS):
+        raise HTTPException(400, "Clé inconnue.")
+    try:
+        if (body.get("key") or "").strip():
+            keychain.put(account, body["key"])
+        else:
+            keychain.delete(account)
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(400, str(e))
+    writers.invalidate()
+    return {"writers": writers.status(force=True)}
+
+
+@app.post("/api/writers/{key}/login")
+def writers_login(key: str) -> dict:
+    """Open Terminal to install / sign in to Claude Code or Codex (both need an interactive window)."""
+    if key not in ("claude", "codex"):
+        raise HTTPException(400)
+    writers.invalidate()
+    cmd = writers.login_command(key)
+    return {"opened": writers.open_terminal(cmd), "command": cmd}
+
+
+@app.get("/api/writers/api/models")
+async def writers_models() -> dict:
+    try:
+        return {"models": await asyncio.get_running_loop().run_in_executor(None, writers.list_models)}
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/api/update")
 async def update_check(force: bool = False) -> dict:
     return await asyncio.get_running_loop().run_in_executor(None, updater.check, force)
@@ -553,6 +600,7 @@ def get_settings() -> dict:
 @app.post("/api/settings")
 async def set_settings(request: Request) -> dict:
     new = settings.update(await request.json())
+    writers.invalidate()
     events.publish("settings", new)
     if _sync_wakeup is not None:
         _sync_wakeup.set()

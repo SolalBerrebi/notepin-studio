@@ -1,23 +1,23 @@
 # Notepin Studio
 
-Ton Plaud enregistre, ton Mac transcrit, Claude rédige : notes de cours en PDF, comptes rendus de réunion, d'appel ou d'entretien, avec qui a dit quoi.
+Ton Plaud enregistre, ton Mac transcrit, l'IA de ton choix rédige (Claude, ChatGPT, une clé API ou un modèle local) : notes de cours en PDF, comptes rendus de réunion, d'appel ou d'entretien, avec qui a dit quoi.
 
 L'audio est récupéré brut depuis ton compte Plaud et transcrit **sur ton Mac** : aucune minute de transcription Plaud n'est utilisée, et l'audio ne quitte pas ta machine.
 
 ![Notepin Studio : une réunion transcrite, voix séparées et nommées](docs/capture.png)
 
-*Records from any Plaud device, transcribes locally on Apple Silicon (MLX), separates speakers, and has Claude Code write lecture notes or meeting minutes. French interface.*
+*Records from any Plaud device, transcribes locally on Apple Silicon (MLX), separates speakers, and has Claude Code, ChatGPT (Codex) or any OpenAI-compatible model write lecture notes or meeting minutes. French interface.*
 
 ```
-Plaud ──sync──▶ app Plaud ──▶ Notepin Studio ──MLX──▶ transcription + voix ──Claude Code──▶ note PDF ou Markdown
-                              (télécharge l'audio)    (sur ton Mac)                          (ton compte Claude)
+Plaud ──sync──▶ app Plaud ──▶ Notepin Studio ──MLX──▶ transcription + voix ──IA──▶ note PDF ou Markdown
+                              (télécharge l'audio)    (sur ton Mac)               (Claude, ChatGPT, API, local)
 ```
 
 ## Ce qu'il te faut
 
 - Un **Mac à puce Apple** (M1, M2, M3, M4…) avec macOS 14 ou plus récent. 16 Go de mémoire conseillés, 8 Go suffisent avec les petits modèles.
 - Un enregistreur **Plaud** (NotePin, Note, Note Pro…) et ton compte Plaud.
-- Un abonnement **Claude** (Pro ou Max) : c'est Claude qui rédige les notes.
+- Pour rédiger les notes, **au choix** : un abonnement **Claude** (Pro ou Max, conseillé), un abonnement **ChatGPT** (Plus, Pro…), une **clé API** (Anthropic, OpenAI, Mistral, Gemini, OpenRouter…) ou un **modèle local** gratuit (Ollama, LM Studio). Voir [Qui rédige les notes](#qui-rédige-les-notes).
 - Environ 15 Go d'espace libre (outils + un modèle de transcription).
 
 ## Installation (une seule commande)
@@ -32,8 +32,9 @@ Plaud ──sync──▶ app Plaud ──▶ Notepin Studio ──MLX──▶ 
 3. Réponds aux questions (Entrée = oui). L'installateur :
    - installe Homebrew si besoin (il demande le mot de passe de ta session Mac ; rien ne s'affiche quand tu tapes, c'est normal) ;
    - télécharge Notepin Studio dans ton dossier `Applications` personnel ;
-   - installe ffmpeg, Node, LaTeX (Tectonic), Python et Claude Code ;
-   - te fait connecter **Plaud** (une page s'ouvre dans le navigateur) puis **Claude** (connecte-toi, puis tape `/exit`) ;
+   - installe ffmpeg, Node, LaTeX (Tectonic) et Python ;
+   - te demande qui rédigera tes notes (Claude, ChatGPT, ou autre à régler plus tard) et t'y connecte ;
+   - te fait connecter **Plaud** (une page s'ouvre dans le navigateur) ;
    - propose de faire tourner Notepin Studio en arrière-plan : réponds oui.
 4. L'interface s'ouvre dans ton navigateur. Compte 10 à 30 minutes la première fois, surtout pour les téléchargements.
 
@@ -72,11 +73,24 @@ Le lanceur fait les mêmes vérifications. Le service d'arrière-plan (LaunchAge
 2. Dans Notepin Studio, l'enregistrement apparaît tout seul (vérification toutes les 5 min, ou clic sur la pastille Plaud).
 3. **Étape 1, Transcription** : choisis la langue. Le modèle conseillé est présélectionné (Voxtral pour le français, Nemotron pour l'anglais si ton Mac a assez de mémoire). Ajoute le vocabulaire du cours si besoin.
 4. **Étape 2, Note** : choisis le type de note (cours magistral, maths, TD… ou compte rendu, récap express… selon le type d'enregistrement), le format et d'éventuelles consignes.
-5. Le PDF s'affiche à droite et est copié dans le dossier **`Notes/`**. Tu peux demander une retouche (« ajoute un exemple sur… ») : Claude reprend la même session.
+5. Le PDF s'affiche à droite et est copié dans le dossier **`Notes/`**. Tu peux demander une retouche (« ajoute un exemple sur… ») : l'IA reprend la même session.
 
 La frise en haut montre l'enregistrement découpé aux silences : chaque segment se remplit quand il est transcrit. Clique un segment pour réécouter ce passage.
 
 Tu peux aussi glisser n'importe quel fichier audio dans la colonne de gauche.
+
+### Qui rédige les notes
+
+Réglages, **Rédaction des notes**. Tu peux aussi changer pour une seule note à l'étape 2 (« Rédigé par »), par exemple pour comparer.
+
+| Option | Ce qu'il faut | Comment ça marche |
+|---|---|---|
+| **Claude**, abonnement (conseillé) | Claude Pro ou Max | Claude Code rédige, compile le PDF, le relit et le corrige lui-même. Le plus soigné. |
+| **Claude**, clé API | une clé [Anthropic](https://console.anthropic.com/settings/keys) | Pareil, facturé à l'usage. |
+| **ChatGPT**, abonnement | ChatGPT Plus, Pro, Business… | Via [Codex](https://github.com/openai/codex), l'agent d'OpenAI (bouton « Installer Codex et se connecter »). Notepin Studio compile le PDF et lui renvoie les erreurs. |
+| **Autre modèle** | une clé OpenAI, Mistral, Gemini, OpenRouter… ou rien pour un modèle local | Rédaction en une passe par une API compatible OpenAI. « Lister les modèles » montre ceux de ton compte. En local : [Ollama](https://ollama.com) ou [LM Studio](https://lmstudio.ai), gratuit, mais il faut un modèle assez gros (et un Mac avec beaucoup de mémoire) pour de bonnes notes. |
+
+Chaque note retient qui l'a rédigée : les retouches repassent par le même service.
 
 ### Réunions, appels et entretiens (plusieurs voix)
 
@@ -88,7 +102,7 @@ Sous le titre, **Type** choisit le type d'enregistrement : **Cours**, **Réunion
 | Notes proposées | cours magistral, maths, TD… | compte rendu, récap express, verbatim | compte rendu d'appel (+ e-mail de suivi), récap, verbatim | synthèse d'entretien, récap, verbatim |
 | Format par défaut | PDF | PDF | Markdown | PDF |
 
-- **Participants** (facultatif) : « Alex, Marie (produit), Karim (tech) ». Leurs noms sont ajoutés au vocabulaire de la transcription et donnés à Claude.
+- **Participants** (facultatif) : « Alex, Marie (produit), Karim (tech) ». Leurs noms sont ajoutés au vocabulaire de la transcription et donnés à l'IA qui rédige.
 - **Séparer les voix** (étape 1) : le modèle local **Nemotron 3 Diarization** (NVIDIA, 180 Mo, téléchargé au premier usage) repère qui parle quand, jusqu'à 8 personnes, toutes langues, environ 100 fois plus vite que le temps réel. Chaque prise de parole est ensuite transcrite séparément, avec n'importe quel modèle de transcription.
 - **Intervenants** (onglet Transcription) : écoute un extrait de chaque voix et donne-lui un nom ; la transcription et les notes suivantes l'utilisent. Donner le même nom à deux voix les fusionne (utile si une personne a été coupée en deux).
 - La frise montre qui parle quand, en couleur : clique une prise de parole pour la réécouter.
@@ -101,7 +115,7 @@ Le type des nouveaux enregistrements se règle dans Réglages, Types d'enregistr
 Sous la frise, **Support du cours** accepte les diapositives (PDF, PowerPoint), le polycopié (PDF, Word, texte) ou une photo du tableau (y compris HEIC de l'iPhone).
 
 - **Transcription** : les termes clés du support (acronymes, noms propres, termes composés) sont proposés comme vocabulaire. Whisper, Qwen3-ASR et Nemotron s'en servent ; Voxtral et le modèle Apple non.
-- **Note** : le support est copié dans le dossier de travail de Claude. Il s'en sert pour les titres, les notations et les formules exactes, place des renvois « diapo N » dans la marge, redessine les schémas en TikZ ou insère la page de la diapositive. Ce qui est dans le support mais pas dit en cours va dans une courte section à part.
+- **Note** : le support est copié dans le dossier de travail de l'IA. Il s'en sert pour les titres, les notations et les formules exactes, place des renvois « diapo N » dans la marge, redessine les schémas en TikZ ou insère la page de la diapositive. Ce qui est dans le support mais pas dit en cours va dans une courte section à part.
 
 ## Accès depuis le téléphone
 
@@ -149,7 +163,7 @@ Le modèle Apple (SpeechAnalyzer) est celui qu'utilisent Notes et Dictaphone. No
   Champs utiles : `label`, `diarize` (séparer les voix par défaut), `skills` et `default_skill` (notes proposées), `default_format` (`pdf` ou `markdown`), `note_label`, `subject_label`, `show_participants`, `support_label`, `vocab_placeholder`, `role` (la phrase qui présente la tâche à Claude). La liste complète est dans `app/profiles.py`. Recharge la page après modification.
 - **Style LaTeX** : `skills/latex-notes-design/preamble.tex` (couleurs, polices, encadrés, styles TikZ). `example.tex` montre le rendu.
 - **Gabarits** : dépose tes `.tex` dans `templates/` (voir `templates/README.md`).
-- **Modèle Claude, effort, moteur LaTeX** : Réglages, Notes.
+- **IA qui rédige, modèle, effort** : Réglages, Rédaction des notes. **Moteur LaTeX** : Réglages, Notes.
 
 Chaque note a son dossier de travail (bouton **Sources**) avec `notes.tex`, les figures, le log de compilation et la transcription : tu peux y retoucher le LaTeX à la main.
 
@@ -166,13 +180,14 @@ Chaque note a son dossier de travail (bouton **Sources**) avec `notes.tex`, les 
 
 ## Confidentialité
 
-L'audio et la transcription restent sur ton Mac, séparation des voix comprise. Seul le texte de la transcription est envoyé à Claude (via Claude Code, avec ton compte) pour rédiger la note. Préviens les personnes enregistrées et demande leur accord (enseignants, participants à une réunion, interlocuteur d'un appel) : c'est souvent une obligation légale.
+L'audio et la transcription restent sur ton Mac, séparation des voix comprise. Seul le texte de la transcription (et des documents ajoutés) est envoyé au service qui rédige la note : Anthropic pour Claude, OpenAI pour ChatGPT, le fournisseur de l'API choisie, ou personne avec un modèle local. Les clés API sont gardées dans le Trousseau macOS. Préviens les personnes enregistrées et demande leur accord (enseignants, participants à une réunion, interlocuteur d'un appel) : c'est souvent une obligation légale.
 
 ## Dépannage
 
 - **« Plaud n'est pas connecté »** : bouton Connecter Plaud dans l'interface, ou `npx -y @plaud-ai/mcp@^0.3.17 login` dans un Terminal.
 - **Un enregistrement n'apparaît pas** : il doit être synchronisé dans l'app Plaud (NotePin → téléphone → cloud Plaud). Clique la pastille Plaud pour forcer la vérification.
-- **La note échoue tout de suite** : lance `claude` dans un Terminal pour vérifier la connexion de Claude Code.
+- **La note échoue tout de suite** : ouvre Réglages, Rédaction des notes : l'option choisie doit afficher « Prêt ». Sinon, suis le bouton de connexion ou ajoute la clé.
+- **Le PDF ne compile pas avec un autre modèle que Claude** : Notepin Studio renvoie les erreurs au modèle jusqu'à trois fois. Si ça échoue encore, choisis un modèle plus capable ou le format Markdown.
 - **Le PDF ne compile pas** : ouvre le dossier Sources et lis `notes.log`. Avec Tectonic, la première compilation télécharge les paquets LaTeX (connexion nécessaire).
 - **Mac qui rame** : choisis un modèle plus léger, ou réduis la taille des segments.
 - **Changer de port** : `NOTEPIN_PORT=9000 ./"Notepin Studio.command"`.

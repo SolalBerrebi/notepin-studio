@@ -124,6 +124,8 @@ function noteDefaults(r) {
   if (list.length && !list.some((s) => s.key === d.skill)) d.skill = list[0].key;
   return d;
 }
+const writerOf = (k) => (D().writers || []).find((w) => w.key === k) || (D().writers || [])[0] || { key: "claude", label: "Claude", sub: "", ready: true };
+const writerName = (k) => { const w = writerOf(k); return w.key === "api" ? `${(D().api_presets[w.preset] || {}).label || "API"}${w.model ? " · " + w.model : ""}` : `${w.label} (${w.sub.split(" (")[0]})`; };
 const wantsVoices = (r) => (r.diarize === null || r.diarize === undefined ? !!profileOf(r).diarize : !!r.diarize);
 
 function upsert(list, item, key = "id") {
@@ -425,7 +427,7 @@ function renderDetail(force = false) {
       </div>
       ${prof.show_participants ? `<div class="field participants"><label for="f-parts">Participants <span class="hint">(facultatif)</span></label>
         <input class="input" id="f-parts" value="${esc(r.participants || "")}" placeholder="${esc(prof.participants_placeholder || "ex. Alex, Marie (produit)")}">
-        <div class="hint" style="margin-top:5px">Leurs noms aident la transcription et permettent à Claude de savoir qui est qui.</div></div>` : ""}
+        <div class="hint" style="margin-top:5px">Leurs noms aident la transcription et permettent à l'IA de savoir qui est qui.</div></div>` : ""}
       <div class="timeline" id="tl"></div>
       <div class="support" id="support"></div>
       <div class="step" id="step1"></div>
@@ -481,7 +483,7 @@ function renderSupport() {
     <label class="sup-drop" id="sup-drop">
       <input type="file" multiple hidden id="sup-file" accept=".pdf,.png,.jpg,.jpeg,.heic,.webp,.pptx,.docx,.txt,.md,.tex">
       <span><strong>${sup.files.length ? "Ajouter un autre fichier" : "Ajouter un document"}</strong> : ${esc(prof.support_hint || "")}.</span>
-      <span class="hint">${prof.key === "cours" ? "Claude s'en sert pour les titres, les notations et les schémas, et relie l'oral aux diapos." : "Claude s'en sert pour l'orthographe des noms, les chiffres exacts et le plan (ordre du jour, grille de questions)."} Ses termes clés aident aussi la transcription.</span>
+      <span class="hint">${prof.key === "cours" ? "L'IA s'en sert pour les titres, les notations et les schémas, et relie l'oral aux diapos." : "L'IA s'en sert pour l'orthographe des noms, les chiffres exacts et le plan (ordre du jour, grille de questions)."} Ses termes clés aident aussi la transcription.</span>
     </label>
     ${fresh.length && r.transcript_status !== "done" ? `<div class="vocab"><span class="hint">Termes repérés dans les documents :</span>
       ${fresh.slice(0, 18).map((w) => `<span class="chip">${esc(w)}</span>`).join("")}
@@ -660,7 +662,7 @@ function renderStep1(force) {
 }
 
 function noteParams(u) {
-  return { skill: u.skill, format: u.format, template: u.template || null, note_language: u.noteLang, instructions: u.instructions };
+  return { skill: u.skill, format: u.format, template: u.template || null, note_language: u.noteLang, instructions: u.instructions, writer: u.writer || D().settings.writer };
 }
 
 async function startTranscribe() {
@@ -684,17 +686,19 @@ function renderStep2(force) {
   const prof = profileOf(r);
   const skills = skillsFor(prof);
   if (skills.length && !skills.some((s) => s.key === u.skill)) u.skill = noteDefaults(r).skill;
-  const sig = [r.id, prof.key, ready, act ? act.id + act.status : 0, u.skill, u.format, u.thenNote, u.editNote, d.skills.length, d.templates.length, last && last.status, d.tools.claude, d.tools.latex,
+  const sig = [r.id, prof.key, ready, act ? act.id + act.status : 0, u.skill, u.format, u.thenNote, u.editNote, d.skills.length, d.templates.length, last && last.status, d.tools.latex, u.writer, JSON.stringify((d.writers || []).map((w) => w.ready)), d.settings.writer,
     notesOf(r.id).filter((x) => x.status === "done").length].join("|");
   if (!force && S.sig.step2 === sig) { updateLog("log2", act || last); return; }
   S.sig.step2 = sig;
   const locked = !ready && !u.thenNote;
   let warn = "";
-  if (!d.tools.claude) warn = `<p class="err-txt">Claude Code n'est pas installé sur ce Mac. Voir le README pour l'installer, puis lance <code>claude</code> une fois pour te connecter.</p>`;
+  const wk = u.writer || d.settings.writer;
+  const w = writerOf(wk);
+  if (!w.ready) warn = `<p class="err-txt">${esc(writerName(wk))} n'est pas prêt : ${esc(w.reason || "")} <a href="#" id="b-fix-writer">Configurer</a></p>`;
   else if (u.format === "pdf" && !d.tools.latex) warn = `<p class="err-txt">Aucun moteur LaTeX trouvé. Installe Tectonic (<code>brew install tectonic</code>) ou MacTeX pour obtenir un PDF.</p>`;
   const doneNotes = notesOf(r.id).filter((x) => x.status === "done");
   const lastNote = doneNotes[0];
-  const body = act ? `<p class="hint">${act.status === "queued" ? "En attente : une autre note est en cours de rédaction." : "Claude rédige la note et compile le PDF. Suis son travail ci-dessous."}</p><div id="log2">${logHtml(act)}</div>`
+  const body = act ? `<p class="hint">${act.status === "queued" ? "En attente : une autre note est en cours de rédaction." : `${esc(writerName((notesOf(r.id)[0] || {}).writer || wk))} rédige la note${u.format === "pdf" ? " ; le PDF est compilé ensuite" : ""}. Suis son travail ci-dessous.`}</p><div id="log2">${logHtml(act)}</div>`
     : (lastNote && !u.editNote) ? `<p class="hint">Dernière version : ${esc(skillLabel(lastNote.skill))}, rédigée ${esc(ago(lastNote.updated_at))}${lastNote.cost_usd ? ` (${NF1.format(lastNote.cost_usd)} $)` : ""}. Elle s'affiche dans l'aperçu, où tu peux aussi demander une retouche.</p>
       <div class="actions"><button class="btn small" id="b-new-note">Rédiger une autre version</button></div>
       ${last && last.status === "error" ? `<p class="err-txt">Dernière tentative : ${esc(last.error || "")}</p><div id="log2">${logHtml(last)}</div>` : ""}` : `
@@ -716,7 +720,10 @@ function renderStep2(force) {
     ${u.format === "pdf" ? `<div class="field"><label for="f-tpl">Gabarit LaTeX</label>
       <select class="select" id="f-tpl"><option value="">Style Notepin</option>
         ${d.templates.map((t) => `<option value="${esc(t.key)}" ${u.template === t.key ? "selected" : ""}>${esc(t.label)}</option>`).join("")}</select></div>` : ""}
-    <div class="field"><label for="f-ins">Consignes pour Claude <span class="hint">(facultatif)</span></label>
+    <div class="field"><label for="f-writer">Rédigé par</label>
+      <select class="select" id="f-writer">${(d.writers || []).map((x) => `<option value="${esc(x.key)}" ${x.key === wk ? "selected" : ""} ${x.ready ? "" : "disabled"}>${esc(writerName(x.key))}${x.ready ? "" : " (à configurer)"}${x.key === d.settings.writer ? " · par défaut" : ""}</option>`).join("")}</select>
+      <div class="hint" style="margin-top:5px">Claude, ChatGPT ou un autre modèle : à configurer dans <a href="#" id="b-writers">Réglages, Rédaction</a>.</div></div>
+    <div class="field"><label for="f-ins">Consignes pour l'IA <span class="hint">(facultatif)</span></label>
       <textarea class="textarea" id="f-ins" placeholder="${prof.key === "cours" ? "ex. Détaille la démonstration du théorème central limite et ajoute un schéma du pipeline de données." : "ex. Mets en avant les risques sur le planning, et rédige l'e-mail de suivi en anglais."}">${esc(u.instructions)}</textarea></div>
     ${warn}
     <div class="actions">${ready ? `<button class="btn primary" id="b-note">Rédiger la note</button>${u.editNote ? '<button class="btn quiet" id="b-keep-note">Annuler</button>' : ""}` : `<span class="hint">${u.thenNote ? "La note sera rédigée avec ces choix dès la fin de la transcription." : "Disponible une fois la transcription terminée."}</span>`}</div>
@@ -730,6 +737,8 @@ function renderStep2(force) {
   const nl = $("#f-nlang"); if (nl) nl.onchange = () => (u.noteLang = nl.value);
   const tpl = $("#f-tpl"); if (tpl) tpl.onchange = () => (u.template = tpl.value);
   const ins = $("#f-ins"); if (ins) ins.oninput = () => (u.instructions = ins.value);
+  const fw = $("#f-writer"); if (fw) fw.onchange = () => { u.writer = fw.value; renderStep2(true); };
+  el.querySelectorAll("#b-writers, #b-fix-writer").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openSettings("writer"); }));
   const go = $("#b-note"); if (go) go.onclick = startNote;
   const nn = $("#b-new-note"); if (nn) nn.onclick = () => { u.editNote = true; renderStep2(true); };
   const kn = $("#b-keep-note"); if (kn) kn.onclick = () => { u.editNote = false; renderStep2(true); };
@@ -782,7 +791,7 @@ async function renderPreview(force = false) {
       <button data-tab="note" aria-pressed="${S.tab === "note"}">Note</button>
       <button data-tab="transcript" aria-pressed="${S.tab === "transcript"}" ${r.transcript_status === "done" ? "" : "disabled"}>Transcription</button></div>
     ${S.tab === "note" && notes.length > 1 ? `<select class="versions" id="f-ver" aria-label="Version de la note">${notes.map((n) =>
-      `<option value="${n.id}" ${note && note.id === n.id ? "selected" : ""}>${esc(skillLabel(n.skill))}, ${TF.format(new Date(n.created_at * 1000))}${n.status === "error" ? " (échec)" : n.status === "running" ? " (en cours)" : ""}</option>`).join("")}</select>` : ""}
+      `<option value="${n.id}" ${note && note.id === n.id ? "selected" : ""}>${esc(skillLabel(n.skill))}, ${TF.format(new Date(n.created_at * 1000))}${n.writer && n.writer !== "claude" ? " · " + esc(writerOf(n.writer).label) : ""}${n.status === "error" ? " (échec)" : n.status === "running" ? " (en cours)" : ""}</option>`).join("")}</select>` : ""}
     <span class="spacer"></span>
     ${S.tab === "note" && note && note.status === "done" ? `<a class="btn small hide-narrow" href="/api/notes/${note.id}/file?v=${Math.round(note.updated_at)}" target="_blank">Ouvrir ${note.pdf_path ? "le PDF" : "la note"}</a>
       ${IS_REMOTE ? "" : `<button class="btn quiet small hide-narrow" id="b-reveal">Finder</button>
@@ -801,7 +810,7 @@ async function renderPreview(force = false) {
   } else if (note && note.status === "done") {
     body = `<div class="transcript" id="md-body"><div class="inner"><p class="hint">Chargement…</p></div></div>`;
   } else if (nj || (note && note.status === "running")) {
-    body = `<div class="pv-empty">${ICON.page}<p>Claude rédige la note. Le PDF s'affichera ici dès qu'il compile.</p></div>`;
+    body = `<div class="pv-empty">${ICON.page}<p>La note est en cours de rédaction. Le PDF s'affichera ici dès qu'il compile.</p></div>`;
   } else {
     body = `<div class="pv-empty">${ICON.page}<p>${r.transcript_status === "done" ? "Aucune note pour l'instant. Choisis un type de note à l'étape 2 et lance la rédaction." : "Transcris d'abord l'enregistrement : la note s'affichera ici."}</p></div>`;
   }
@@ -886,7 +895,7 @@ async function saveSpeaker(r, id, name) {
 
 // ---------------- settings ----------------
 
-function openSettings() {
+function openSettings(focus) {
   const d = D(), st = JSON.parse(JSON.stringify(d.settings));
   const sheet = $("#sheet");
   const langs = Object.keys(d.languages);
@@ -906,7 +915,7 @@ function openSettings() {
           ${toolRow(d.tools.mlx_audio, "Moteur MLX", "voir README")}
           ${toolRow(d.tools.ffmpeg, "ffmpeg", "brew install ffmpeg")}
           ${toolRow(d.tools.node, "Node.js (Plaud)", "brew install node")}
-          ${toolRow(d.tools.claude, "Claude Code", "voir README")}
+          ${toolRow(writerOf(d.settings.writer).ready, `Rédaction : ${writerName(d.settings.writer)}`, "voir Rédaction ci-dessous")}
           ${toolRow(!!d.tools.latex, d.tools.latex ? `LaTeX (${d.tools.latex})` : "LaTeX", "brew install tectonic")}
         </div></section>
       <section><h3>Plaud</h3>
@@ -948,16 +957,15 @@ function openSettings() {
               : j ? `<span class="hint num">${esc(j.detail || j.stage || "en attente")}</span>`
               : `<button class="btn small" data-dl="${m.key}" ${m.usable ? "" : "disabled"}>${m.builtin ? "Préparer" : "Télécharger"}</button>`}</span></div>`;
         }).join("")}</section>
+      <section id="s-writer-sec"><h3>Rédaction des notes</h3>
+        <p class="hint" style="margin:-4px 0 10px">Qui rédige les notes à partir de la transcription. La transcription reste toujours sur ton Mac ; seul son texte est envoyé au service choisi (sauf modèle local).</p>
+        <div id="s-writer"></div></section>
       <section><h3>Notes</h3>
         <div class="grid2">
           <div class="field"><label for="s-skill">Type de séance par défaut (cours)</label>
             <select class="select" id="s-skill">${d.skills.filter((s) => (s.profiles || ["cours"]).includes("cours")).map((s) => `<option value="${esc(s.key)}" ${st.default_skill === s.key ? "selected" : ""}>${esc(s.label)}</option>`).join("")}</select></div>
           <div class="field"><label for="s-nl">Langue des notes</label>
             <select class="select" id="s-nl"><option value="fr" ${st.note_language === "fr" ? "selected" : ""}>Français</option><option value="en" ${st.note_language === "en" ? "selected" : ""}>English</option></select></div>
-          <div class="field"><label for="s-cm">Modèle Claude</label>
-            <select class="select" id="s-cm">${[["opus", "Opus (le plus soigné)"], ["sonnet", "Sonnet (plus rapide)"], ["fable", "Fable"]].map(([k, l]) => `<option value="${k}" ${st.claude_model === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-          <div class="field"><label for="s-ce">Effort</label>
-            <select class="select" id="s-ce">${[["medium", "Moyen"], ["high", "Élevé"], ["xhigh", "Très élevé"], ["max", "Maximum"]].map(([k, l]) => `<option value="${k}" ${st.claude_effort === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
           <div class="field"><label for="s-tex">Moteur LaTeX</label>
             <select class="select" id="s-tex">${[["auto", "Automatique"], ["latexmk", "latexmk + LuaLaTeX (MacTeX)"], ["xelatex", "latexmk + XeLaTeX (MacTeX)"], ["tectonic", "Tectonic"]].map(([k, l]) => `<option value="${k}" ${st.latex_engine === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
         </div>
@@ -999,18 +1007,109 @@ function openSettings() {
       default_language: v("#s-dl"), chunk_minutes: +v("#s-chunk"), allow_heavy_models: c("#s-heavy"), default_profile: v("#s-prof"),
       language_models: { ...st.language_models, fr: v("#s-mfr"), en: v("#s-men"), auto: v("#s-mauto") },
       fallback_model: v("#s-fb"), default_skill: v("#s-skill"), note_language: v("#s-nl"),
-      claude_model: v("#s-cm"), claude_effort: v("#s-ce"), latex_engine: v("#s-tex"),
+      latex_engine: v("#s-tex"),
+      writer: st.writer, claude_model: st.claude_model, claude_effort: st.claude_effort,
+      codex_model: (st.codex_model || "").trim(), codex_effort: st.codex_effort,
+      api_preset: st.api_preset, api_base_url: (st.api_base_url || "").trim(), api_model: (st.api_model || "").trim(),
     };
     try {
       D().settings = await api("/api/settings", { body: patch });
       D().models = await api("/api/models");
+      D().writers = (await api("/api/writers")).writers;
       toast("Réglages enregistrés");
       close();
       S.sig = {};
       render();
     } catch (e) { toast(e.message, true); }
   };
-  $("#s-close").focus();
+  renderWriterSettings(st);
+  api("/api/writers").then((x) => { D().writers = x.writers; if ($("#s-writer")) renderWriterSettings(st); }).catch(() => {});
+  if (focus === "writer") $("#s-writer-sec").scrollIntoView({ block: "start" }); else $("#s-close").focus();
+}
+
+// ---------------- writers (Claude, ChatGPT, API) ----------------
+
+const EFFORTS = [["medium", "Moyen"], ["high", "Élevé"], ["xhigh", "Très élevé"], ["max", "Maximum"]];
+const sel = (id, opts, cur) => `<select class="select" id="${id}">${opts.map(([k, l]) => `<option value="${esc(k)}" ${cur === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+
+function renderWriterSettings(st) {
+  const box = $("#s-writer");
+  if (!box) return;
+  const d = D(), ws = d.writers || [], presets = d.api_presets || {};
+  const w = ws.find((x) => x.key === st.writer) || ws[0] || {};
+  const status = (x) => x.ready ? `<span class="tag ok">${ICONS.check}Prêt</span>` : `<span class="tag">À configurer</span>`;
+  const keyField = (account, hint, url, optional) => `
+    <div class="field"><label for="s-key">Clé API ${optional ? '<span class="hint">(facultative)</span>' : ""}</label>
+      <div class="key-row"><input class="input" id="s-key" type="password" autocomplete="off" spellcheck="false" placeholder="${hint ? `Enregistrée (${esc(hint)}) : colle une autre clé pour la remplacer` : "Colle ta clé ici"}">
+        <button class="btn small" id="s-key-save" data-account="${esc(account)}">Enregistrer la clé</button>
+        ${hint ? `<button class="btn quiet small" id="s-key-del" data-account="${esc(account)}">Supprimer</button>` : ""}</div>
+      <div class="hint" style="margin-top:5px">Gardée dans le Trousseau de ton Mac, jamais dans un fichier.${url ? ` <a href="${esc(url)}" target="_blank" rel="noopener">Obtenir une clé</a>.` : ""}</div></div>`;
+  let panel = "";
+  if (w.engine === "claude") {
+    panel = `${w.key === "claude-key" ? keyField("anthropic", w.key_hint, w.key_url) : ""}
+      ${!w.installed || (w.key === "claude" && !w.logged_in) ? `<div class="actions" style="margin:4px 0 10px"><button class="btn small" data-login="claude">${w.installed ? "Connecter Claude Code" : "Installer Claude Code"}</button><span class="hint">Une fenêtre Terminal s'ouvre : connecte-toi, puis tape /exit.</span></div>` : ""}
+      <div class="grid2"><div class="field"><label for="s-cm">Modèle Claude</label>${sel("s-cm", [["opus", "Opus (le plus soigné)"], ["sonnet", "Sonnet (plus rapide)"], ["fable", "Fable"]], st.claude_model)}</div>
+        <div class="field"><label for="s-ce">Effort</label>${sel("s-ce", EFFORTS, st.claude_effort)}</div></div>`;
+  } else if (w.engine === "codex") {
+    panel = `${w.ready ? `<p class="hint">${esc(w.detail || "Connecté.")}</p>` : `<div class="actions" style="margin:4px 0 10px"><button class="btn small" data-login="codex">${w.installed ? "Se connecter avec ChatGPT" : "Installer Codex et se connecter"}</button><span class="hint">Une fenêtre Terminal s'ouvre, puis la page de connexion ChatGPT.</span></div>`}
+      <div class="grid2"><div class="field"><label for="s-xm">Modèle <span class="hint">(facultatif)</span></label><input class="input" id="s-xm" value="${esc(st.codex_model || "")}" placeholder="Celui de Codex par défaut"></div>
+        <div class="field"><label for="s-xe">Effort de réflexion</label>${sel("s-xe", [["low", "Faible"], ["medium", "Moyen"], ["high", "Élevé"], ["xhigh", "Très élevé"]], st.codex_effort)}</div></div>`;
+  } else if (w.engine === "api") {
+    const p = presets[st.api_preset] || {};
+    panel = `<div class="grid2"><div class="field"><label for="s-ap">Service</label>${sel("s-ap", Object.entries(presets).map(([k, x]) => [k, x.label]), st.api_preset)}</div>
+        ${st.api_preset === "custom" ? `<div class="field"><label for="s-au">Adresse de l'API</label><input class="input" id="s-au" value="${esc(st.api_base_url || "")}" placeholder="https://…/v1"></div>` : `<div class="field"><label>Adresse</label><div class="hint" style="padding-top:8px"><code>${esc(p.base_url || "")}</code></div></div>`}</div>
+      ${p.help ? `<p class="hint">${esc(p.help)}</p>` : ""}
+      ${p.local ? "" : keyField(`api:${st.api_preset}`, st.api_preset === w.preset ? w.key_hint : null, p.key_url, p.optional_key)}
+      <div class="field"><label for="s-am">Modèle</label>
+        <div class="key-row"><input class="input" id="s-am" list="dl-models" value="${esc(st.api_model || "")}" placeholder="ex. le nom exact du modèle">
+          <button class="btn small" id="s-list">Lister les modèles</button></div>
+        <datalist id="dl-models"></datalist>
+        <div class="hint" style="margin-top:5px">Choisis un modèle récent et capable (long contexte) : la transcription d'un cours d'1 h 30 fait environ 25 000 mots. Les petits modèles locaux donnent des notes plus pauvres et compilent moins bien.</div></div>`;
+  }
+  box.innerHTML = `<div class="choices" role="radiogroup">${ws.map((x) => `<label class="choice ${x.key === w.key ? "picked" : ""}">
+      <input type="radio" name="writer" value="${esc(x.key)}" ${x.key === w.key ? "checked" : ""}>
+      <span class="name">${esc(x.label)}<small>${esc(x.sub)}</small></span><span class="desc">${esc(x.blurb)}${x.ready || x.key !== w.key ? "" : ` <span class="err-txt">${esc(x.reason)}</span>`}</span>
+      <span class="right">${status(x)}</span></label>`).join("")}</div>
+    <div class="writer-panel">${panel}</div>`;
+  box.querySelectorAll('input[name="writer"]').forEach((i) => (i.onchange = () => { st.writer = i.value; renderWriterSettings(st); }));
+  const bind = (id, k) => { const el = $("#" + id); if (el) el.oninput = el.onchange = () => (st[k] = el.value); };
+  bind("s-cm", "claude_model"); bind("s-ce", "claude_effort"); bind("s-xm", "codex_model"); bind("s-xe", "codex_effort");
+  bind("s-au", "api_base_url"); bind("s-am", "api_model");
+  const ap = $("#s-ap"); if (ap) ap.onchange = async () => {
+    st.api_preset = ap.value; st.api_model = "";
+    // The preset decides which stored key is used: save it now so the status and the model list follow.
+    await api("/api/settings", { body: { api_preset: st.api_preset, api_model: "" } }).then((x) => (D().settings = { ...D().settings, api_preset: x.api_preset, api_model: x.api_model })).catch(() => {});
+    D().writers = (await api("/api/writers").catch(() => ({ writers: D().writers }))).writers;
+    renderWriterSettings(st);
+  };
+  box.querySelectorAll("[data-login]").forEach((b) => (b.onclick = async () => {
+    const res = await api(`/api/writers/${b.dataset.login}/login`, { body: {} }).catch((e) => ({ error: e.message }));
+    toast(res.opened ? "Termine la connexion dans le Terminal, puis rouvre les Réglages." : `Lance dans un Terminal : ${res.command || res.error}`);
+  }));
+  const ks = $("#s-key-save"); if (ks) ks.onclick = async () => {
+    const key = $("#s-key").value.trim();
+    if (!key) { toast("Colle d'abord la clé."); return; }
+    try {
+      if (st.writer === "api") await api("/api/settings", { body: { api_preset: st.api_preset, api_base_url: st.api_base_url || "" } });
+      D().writers = (await api("/api/writers/key", { body: { account: ks.dataset.account, key } })).writers;
+      toast("Clé enregistrée dans le Trousseau"); renderWriterSettings(st);
+    } catch (e) { toast(e.message, true); }
+  };
+  const kd = $("#s-key-del"); if (kd) kd.onclick = async () => {
+    D().writers = (await api("/api/writers/key", { body: { account: kd.dataset.account, key: "" } })).writers;
+    toast("Clé supprimée"); renderWriterSettings(st);
+  };
+  const ls = $("#s-list"); if (ls) ls.onclick = async () => {
+    ls.disabled = true; ls.textContent = "Recherche…";
+    try {
+      await api("/api/settings", { body: { api_preset: st.api_preset, api_base_url: st.api_base_url || "" } });
+      const { models } = await api("/api/writers/api/models");
+      $("#dl-models").innerHTML = models.map((m) => `<option value="${esc(m)}">`).join("");
+      toast(models.length ? `${models.length} modèles disponibles : clique dans le champ Modèle pour choisir` : "Aucun modèle trouvé");
+      $("#s-am").focus();
+    } catch (e) { toast(e.message, true); }
+    ls.disabled = false; ls.textContent = "Lister les modèles";
+  };
 }
 
 // ---------------- updates ----------------

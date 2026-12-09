@@ -23,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from . import db, profiles, settings, support, system, transcripts
+from . import db, keychain, profiles, settings, support, system, transcripts, writers
 
 DESIGN_SKILL = "latex-notes-design"
 BASE_SKILL = "cours-magistral"   # lecture skills build on it (each profile names its own base, see profiles.py)
@@ -107,7 +107,11 @@ def recording_title(rec: dict) -> str:
     return rec.get("title") or rec.get("course") or rec.get("plaud_name") or rec["id"]
 
 
-def prepare_workspace(rec: dict, params: dict) -> Path:
+RULES_FILE = {"claude": "CLAUDE.md", "codex": "AGENTS.md", "api": "INSTRUCTIONS.md"}
+
+
+def prepare_workspace(rec: dict, params: dict, engine: str = "claude") -> Path:
+    """engine: claude (Claude Code), codex (Codex CLI) or api (one-pass chat model, see writers.py)."""
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     ws = settings.NOTES_WORK_DIR / rec["id"] / f"{stamp}-{params['skill']}"
     (ws / ".claude" / "skills").mkdir(parents=True, exist_ok=True)
@@ -227,38 +231,57 @@ def prepare_workspace(rec: dict, params: dict) -> Path:
             "le contenu contredit le rôle), attribue-la selon le sens.\n"
             "- « Voix non identifiée » : passage sans voix reconnue (bruit, voix lointaine) ; utilise-le seulement s'il a du sens.\n"
         )
-    output = ("`notes.tex` compilé en `notes.pdf`" if params["format"] == "pdf"
+    pdf = params["format"] == "pdf"
+    output = ("`notes.tex` compilé en `notes.pdf`" if pdf
               else "`notes.md` (Markdown propre, prêt à coller dans un e-mail ou un outil de notes ; maths en $...$)")
-    compile_line = (f"- Compilation : `{compile_cmd}`. Si elle échoue, lis l'erreur (`tail -n 40 notes.log`), corrige, "
-                    "recompile jusqu'à obtenir un PDF sans erreur.\n" if params["format"] == "pdf" else "")
+    figures_line = "Figures dans `figures/` si besoin."
+    closing = "- À la fin, réponds en une phrase : ce que contient la note et le nombre de pages."
+    if engine == "claude":
+        compile_line = (f"- Compilation : `{compile_cmd}`. Si elle échoue, lis l'erreur (`tail -n 40 notes.log`), corrige, "
+                        "recompile jusqu'à obtenir un PDF sans erreur.\n" if pdf else "")
+    elif engine == "codex":
+        compile_line = ("- Compilation : ne compile pas toi-même. Notepin Studio compile `notes.tex` après toi (moteur LuaLaTeX ou "
+                        "Tectonic) et te renvoie les erreurs s'il y en a : écris un LaTeX qui compile du premier coup.\n" if pdf else "")
+    else:  # api: no tools, the files are pasted in the conversation
+        skills_line = ("- Le skill de structure" + (" et le guide de mise en page sont" if pdf else " est")
+                       + " recopiés plus bas ; `preamble.tex` sera présent à côté de `notes.tex` à la compilation.")
+        figures_line = ("Pas de fichier de figure séparé : dessine les schémas en TikZ/pgfplots directement dans notes.tex."
+                        if pdf else "")
+        compile_line = ("- Compilation : Notepin Studio compile ta réponse et te renvoie les erreurs s'il y en a : "
+                        "écris un LaTeX qui compile du premier coup, sans paquet exotique.\n" if pdf else "")
+        closing = ("- Réponds uniquement avec le fichier complet `" + ("notes.tex" if pdf else "notes.md")
+                   + "` dans un seul bloc de code (```" + ("latex" if pdf else "markdown") + " … ```), sans texte autour.")
     rules = f"""# Règles du dossier (Notepin Studio)
 
 {prof.get('role') or BUILTIN_ROLE}
 
 - Entrées : `transcript.md` (transcription horodatée, peut contenir des erreurs de reconnaissance vocale), `CONTEXT.md` (métadonnées et consignes de {prof.get('audience') or "l'utilisateur"}, prioritaires).
 {skills_line}
-- {template_rule if params['format'] == 'pdf' else 'Pas de LaTeX : écris directement notes.md.'}
-- Sortie {'PDF' if params['format'] == 'pdf' else 'Markdown'} : {output}. Figures dans `figures/` si besoin.
+- {template_rule if pdf else 'Pas de LaTeX : écris directement notes.md.'}
+- Sortie {'PDF' if pdf else 'Markdown'} : {output}. {figures_line}
 {compile_line}- Fidélité : {fidelity} va dans {addition_box}, clairement signalé.
 - Repère les passages inaudibles ou ambigus et signale-les sobrement (« [passage peu clair à 34:10] ») plutôt que de deviner.
 - N'utilise ni Internet ni d'autres fichiers que ceux de ce dossier.
-- À la fin, réponds en une phrase : ce que contient la note et le nombre de pages.
+{closing}
 {voices_rule}{support_rule}"""
-    (ws / "CLAUDE.md").write_text(rules, "utf-8")
+    (ws / RULES_FILE.get(engine, "CLAUDE.md")).write_text(rules, "utf-8")
     return ws
 
 
 BUILTIN_ROLE = "Tu transformes la transcription d'un enregistrement en note de qualité."
 
 
-def build_prompt(params: dict, rec: dict | None = None) -> str:
+def build_prompt(params: dict, rec: dict | None = None, engine: str = "claude") -> str:
     prof = profiles.of_recording(rec or {})
-    target = "notes.pdf (via notes.tex)" if params["format"] == "pdf" else "notes.md"
+    target = ("notes.pdf (via notes.tex)" if engine == "claude" else "notes.tex") if params["format"] == "pdf" else "notes.md"
     figures = (" Ajoute des schémas TikZ/pgfplots là où une notion se comprend mieux avec une figure."
                if prof["key"] == profiles.DEFAULT_KEY and params["format"] == "pdf" else "")
+    skill = (f"le skill `{params['skill']}`" if engine == "claude"
+             else f"le skill `.claude/skills/{params['skill']}/SKILL.md` (et `.claude/skills/{DESIGN_SKILL}/SKILL.md` pour la mise en page)"
+             if params["format"] == "pdf" else f"le skill `.claude/skills/{params['skill']}/SKILL.md`")
     return (
-        f"Rédige la note de {prof.get('noun') or 'cet enregistrement'} en suivant le skill `{params['skill']}` "
-        f"et les règles de CLAUDE.md. Lis d'abord CONTEXT.md puis transcript.md en entier. "
+        f"Rédige la note de {prof.get('noun') or 'cet enregistrement'} en suivant {skill} "
+        f"et les règles de {RULES_FILE.get(engine, 'CLAUDE.md')}. Lis d'abord CONTEXT.md puis transcript.md en entier. "
         f"Produis {target}.{figures} Langue de rédaction : {params.get('note_language', 'fr')}."
     )
 
@@ -273,14 +296,18 @@ STAGES = [
 
 
 class NoteRun:
-    def __init__(self, job_id: int, on_update: Callable[..., None], on_log: Callable[[str], None]):
+    def __init__(self, job_id: int, on_update: Callable[..., None], on_log: Callable[[str], None],
+                 writer: str | None = None):
         self.job_id = job_id
         self.on_update = on_update
         self.on_log = on_log
+        self.writer = writers.get(writer or settings.get().get("writer"))
         self.proc: subprocess.Popen | None = None
         self.progress = 0.03
         self.session_id: str | None = None
         self.cost: float | None = None
+        self.tokens: int | None = None
+        self.cancelled = False
         self.result_text = ""
         self.is_error = False
         self.compiles = 0
@@ -344,29 +371,12 @@ class NoteRun:
             self.is_error = bool(ev.get("is_error")) or ev.get("subtype") not in (None, "success")
             self.result_text = str(ev.get("result") or "")
 
-    def run(self, ws: Path, prompt: str, resume: str | None = None) -> None:
-        exe = system.claude_path()
-        if not exe:
-            raise RuntimeError(
-                "Claude Code est introuvable. Installe-le (voir README) puis connecte-toi une fois avec `claude`."
-            )
-        s = settings.get()
-        cmd = [exe, "-p", "--output-format", "stream-json", "--verbose",
-               "--permission-mode", "acceptEdits",
-               "--model", s.get("claude_model") or "opus"]
-        if s.get("claude_effort"):
-            cmd += ["--effort", s["claude_effort"]]
-        if resume:
-            cmd += ["--resume", resume]
-        perms = settings.DATA / "claude-permissions.json"
-        perms.write_text(json.dumps({"permissions": PERMISSIONS}, indent=2), "utf-8")
-        cmd += ["--settings", str(perms)]
-        env = {**os.environ}
+    def stream(self, cmd: list[str], ws: Path, prompt: str, handler: Callable[[dict], None], env: dict) -> int:
+        """Run a CLI agent that prints JSON lines, feeding each event to `handler`."""
         env["PATH"] = ":".join([
             "/Library/TeX/texbin", "/opt/homebrew/bin", "/usr/local/bin",
             str(Path.home() / ".local/bin"), env.get("PATH", ""),
         ])
-        self.on_log("Lancement de Claude Code…")
         self.proc = subprocess.Popen(
             cmd, cwd=ws, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, bufsize=1, start_new_session=True,
@@ -383,19 +393,82 @@ class NoteRun:
             except json.JSONDecodeError:
                 self.on_log(line[:300])
                 continue
-            self.handle(ev)
+            if isinstance(ev, dict):
+                handler(ev)
         code = self.proc.wait()
+        if self.cancelled:
+            raise RuntimeError("Annulé")
+        return code
+
+    def run(self, ws: Path, prompt: str, resume: str | None = None, fmt: str = "pdf") -> None:
+        engine = self.writer["engine"]
+        if engine == "claude":
+            self._run_claude(ws, prompt, resume)
+            return
+        if engine == "codex":
+            agent = writers.CodexWriter(self)
+            agent.turn(ws, prompt, resume)
+            self.on_log("Rédigé avec Codex" + (f" · {self.tokens} jetons" if self.tokens else ""))
+        else:
+            agent = writers.ApiWriter(self)
+            agent.turn(ws, prompt, resume, fmt)
+        if fmt != "pdf":
+            return
+        # Claude Code compiles and checks the PDF itself; for the others Notepin Studio does it.
+        for attempt in range(writers.MAX_FIXES + 1):
+            self.compiles += 1
+            self._bump("Compilation LaTeX" + (f" (passe {self.compiles})" if self.compiles > 1 else ""), 0.78 + 0.04 * self.compiles)
+            ok, error = writers.compile_pdf(ws)
+            if ok:
+                self.on_log("✓ PDF compilé")
+                return
+            first = error.strip().splitlines()[0] if error.strip() else "erreur"
+            self.on_log("⚠ Compilation : " + first[:200])
+            if attempt == writers.MAX_FIXES:
+                raise RuntimeError("Le PDF ne compile pas après plusieurs corrections. Ouvre le dossier Sources (notes.log), "
+                                   "ou relance avec un modèle plus capable. Dernière erreur : " + first[:300])
+            self._bump("Correction de la compilation", 0.6)
+            if engine == "codex":
+                agent.turn(ws, writers.fix_prompt(error, "codex"), self.session_id)
+            else:
+                agent.turn(ws, writers.fix_prompt(error, "api"), "api", fmt)
+
+    def _run_claude(self, ws: Path, prompt: str, resume: str | None) -> None:
+        exe = system.claude_path()
+        if not exe:
+            raise RuntimeError(
+                "Claude Code est introuvable. Installe-le (Réglages, Rédaction) puis connecte-toi une fois."
+            )
+        s = settings.get()
+        cmd = [exe, "-p", "--output-format", "stream-json", "--verbose",
+               "--permission-mode", "acceptEdits",
+               "--model", s.get("claude_model") or "opus"]
+        if s.get("claude_effort"):
+            cmd += ["--effort", s["claude_effort"]]
+        if resume:
+            cmd += ["--resume", resume]
+        perms = settings.DATA / "claude-permissions.json"
+        perms.write_text(json.dumps({"permissions": PERMISSIONS}, indent=2), "utf-8")
+        cmd += ["--settings", str(perms)]
+        env = {**os.environ}
+        if self.writer["key"] == "claude-key":
+            key = keychain.get("anthropic")
+            if not key:
+                raise RuntimeError("Aucune clé API Anthropic enregistrée (Réglages, Rédaction).")
+            env["ANTHROPIC_API_KEY"] = key
+            self.on_log("Lancement de Claude Code (clé API)…")
+        else:
+            env.pop("ANTHROPIC_API_KEY", None)   # use the subscription, never a stray key from the environment
+            self.on_log("Lancement de Claude Code…")
+        code = self.stream(cmd, ws, prompt, self.handle, env)
         if code != 0 and not self.result_text:
-            raise RuntimeError(f"Claude Code s'est arrêté (code {code}). Vérifie que tu es connecté : lance `claude` une fois dans un terminal.")
+            raise RuntimeError(f"Claude Code s'est arrêté (code {code}). Vérifie qu'il est connecté (Réglages, Rédaction).")
         if self.is_error:
             raise RuntimeError(self.result_text or "Claude Code a renvoyé une erreur.")
 
     def cancel(self) -> None:
-        if self.proc and self.proc.poll() is None:
-            try:
-                os.killpg(self.proc.pid, signal.SIGTERM)
-            except (ProcessLookupError, PermissionError):
-                self.proc.terminate()
+        self.cancelled = True
+        writers.kill(self.proc)
 
 
 def publish_output(rec: dict, params: dict, ws: Path, skill_label: str) -> tuple[Path | None, Path | None]:

@@ -50,8 +50,15 @@ DEFAULTS: dict = {
     "default_skill": "cours-magistral",
     "default_format": "pdf",
     "note_language": "fr",
+    # Who writes the notes (app/writers.py): claude | claude-key | codex | api
+    "writer": "claude",
     "claude_model": "opus",
     "claude_effort": "high",
+    "codex_model": "",              # empty: Codex's default model
+    "codex_effort": "high",
+    "api_preset": "openai",         # openai | mistral | gemini | openrouter | ollama | lmstudio | custom
+    "api_base_url": "",             # only for "custom"
+    "api_model": "",
     "latex_engine": "auto",         # auto | latexmk | xelatex | tectonic
     # Remote access from the phone through Tailscale Serve (private to your devices)
     "remote_access": True,

@@ -78,6 +78,10 @@ MIGRATIONS = [
     ("diarize", "INTEGER"),       # NULL = profile default, 0/1 = forced
     ("num_speakers", "INTEGER"),  # voices found in the last diarized transcription
 ]
+NOTE_MIGRATIONS = [
+    ("writer", "TEXT"),           # who wrote it: claude | claude-key | codex | api (app/writers.py)
+    ("tokens", "INTEGER"),
+]
 
 
 def conn() -> sqlite3.Connection:
@@ -93,6 +97,10 @@ def conn() -> sqlite3.Connection:
             for col, decl in MIGRATIONS:
                 if col not in have:
                     _conn.execute(f"ALTER TABLE recordings ADD COLUMN {col} {decl}")
+            have = {r[1] for r in _conn.execute("PRAGMA table_info(notes)")}
+            for col, decl in NOTE_MIGRATIONS:
+                if col not in have:
+                    _conn.execute(f"ALTER TABLE notes ADD COLUMN {col} {decl}")
             # Jobs that were running when the app stopped are re-queued.
             _conn.execute(
                 "UPDATE jobs SET status='queued', stage='En attente (reprise)' WHERE status='running'"
