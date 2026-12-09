@@ -183,24 +183,25 @@ function renderBar() {
   else if (sync.ok) { plaudDot = "ok"; plaudTxt = `Plaud synchronisé ${ago(sync.at)}`; }
   else { plaudTxt = "Plaud"; }
   const n = activeCount();
-  const ramPct = live.ram_pct || 0;
+  const recent = d.jobs.some((j) => j.finished_at && Date.now() / 1000 - j.finished_at < 3600);
+  const computing = d.jobs.some((j) => j.lane === "compute" && j.status === "running");
   $("#bar").innerHTML = `
     <div class="brand">${ICONS.logo}<span>Notepin Studio</span></div>
     ${d.mock ? '<span class="tag">mode démo</span>' : ""}
     <div class="spacer"></div>
     <button class="pill" id="b-sync" title="Synchroniser maintenant${sync.error ? ". " + esc(sync.error) : ""}">
       <span class="dot ${plaudDot}"></span><span class="lbl-long">${esc(plaudTxt)}</span><span class="lbl-short">Plaud</span></button>
-    <button class="pill" id="b-queue" aria-expanded="${S.pop === "queue"}">
-      <span class="dot ${n ? "busy" : ""}"></span><span class="lbl-long">${n ? `${n} tâche${n > 1 ? "s" : ""} en cours` : "Aucune tâche"}</span><span class="lbl-short num">${n}</span></button>
+    ${n || recent || S.pop === "queue" ? `<button class="pill" id="b-queue" aria-expanded="${S.pop === "queue"}">
+      <span class="dot ${n ? "busy" : ""}"></span><span class="lbl-long">${n ? `${n} tâche${n > 1 ? "s" : ""} en cours` : "Tâches récentes"}</span><span class="lbl-short num">${n || "✓"}</span></button>` : ""}
     ${S.update && S.update.available && !IS_REMOTE ? `<button class="pill update" id="b-update" title="Voir la mise à jour"><span class="dot ok"></span><span class="lbl-long">Mise à jour disponible</span><span class="lbl-short">MAJ</span></button>` : ""}
-    <span class="pill hide-narrow" id="b-mac" title="${esc(d.system.chip)}"></span>
+    ${computing ? `<span class="pill hide-narrow" id="b-mac" title="${esc(d.system.chip)} : charge pendant la transcription"></span>` : ""}
     ${IS_REMOTE ? "" : `<button class="icon-btn" id="b-phone" title="Accès depuis le téléphone" aria-expanded="${S.pop === "phone"}">${ICON.phone}</button>
     <button class="icon-btn hide-narrow" id="b-out" title="Ouvrir le dossier Notes">${ICON.folder}</button>`}
     <button class="icon-btn" id="b-set" title="Réglages">${ICON.gear}</button>
     ${S.pop === "queue" ? renderPop() : S.pop === "phone" ? renderPhonePop() : ""}`;
   renderMac();
   $("#b-sync").onclick = () => api("/api/sync", { body: {} }).catch((e) => toast(e.message, true));
-  $("#b-queue").onclick = () => { S.pop = S.pop === "queue" ? false : "queue"; renderBar(); };
+  const bq = $("#b-queue"); if (bq) bq.onclick = () => { S.pop = S.pop === "queue" ? false : "queue"; renderBar(); };
   const out = $("#b-out"); if (out) out.onclick = () => api("/api/open-output", { body: {} });
   const ph = $("#b-phone");
   if (ph) ph.onclick = async () => {
@@ -279,18 +280,18 @@ async function cancelJob(id) {
 // ---------------- list ----------------
 
 function recStatus(r) {
-  const chips = [];
+  // One status per row, the most useful one: what is running, else how far the recording got.
   const t = activeJob(r.id, ["transcribe"]);
   const nj = activeJob(r.id, ["note", "revise"]);
   const dl = activeJob(r.id, ["download"]);
-  if (t && t.status === "running") chips.push(`<span class="st run num">${Math.round((t.progress || 0) * 100)} %</span>`);
-  else if (t) chips.push(`<span class="st run">En attente</span>`);
-  else if (r.transcript_status === "done") chips.push(`<span class="st ok">${ICONS.wave}Transcrit</span>`);
-  else if (r.transcript_status === "error") chips.push(`<span class="st err">Erreur</span>`);
-  else if (dl) chips.push(`<span class="st run">Audio</span>`);
-  if (nj) chips.push(`<span class="st run">Note…</span>`);
-  else if (notesOf(r.id).some((n) => n.status === "done")) chips.push(`<span class="st ok">${ICONS.page}Note</span>`);
-  return chips.join("");
+  if (t && t.status === "running") return `<span class="st run num">${Math.round((t.progress || 0) * 100)} %</span>`;
+  if (nj) return `<span class="st run">Rédaction…</span>`;
+  if (t) return `<span class="st run">En attente</span>`;
+  if (dl) return `<span class="st run">Audio…</span>`;
+  if (r.transcript_status === "error") return `<span class="st err">Erreur</span>`;
+  if (notesOf(r.id).some((n) => n.status === "done")) return `<span class="st ok" title="Note rédigée">${ICONS.page}Note</span>`;
+  if (r.transcript_status === "done") return `<span class="st quiet" title="Transcrit">${ICONS.wave}Transcrit</span>`;
+  return "";
 }
 
 function renderList() {
@@ -298,11 +299,12 @@ function renderList() {
   const sync = d.sync || {};
   let html = `<div class="list-head"><h2>Enregistrements</h2><span class="hint num">${d.recordings.length}</span></div>`;
   if (sync.auth_required) {
-    html += `<div class="banner"><p>Plaud n'est pas connecté, donc tes enregistrements ne remontent pas.</p>
-      <p>Connecte-toi une fois : le bouton ouvre le Terminal avec <code>${esc(d.login_command)}</code>. Valide le compte dans le navigateur, puis reviens ici.</p>
+    html += `<div class="banner"><p><strong>Plaud n'est pas connecté</strong> : tes enregistrements ne peuvent pas arriver.</p>
+      <p>Connecte-toi une fois : une fenêtre s'ouvre, puis la page de connexion Plaud dans ton navigateur.</p>
       <button class="btn small" id="b-login">Connecter Plaud</button></div>`;
   } else if (sync.ok === false && sync.error) {
-    html += `<div class="banner"><p>Synchronisation impossible : ${esc(sync.error)}</p><button class="btn small" id="b-retry">Réessayer</button></div>`;
+    html += `<div class="banner"><p><strong>Plaud ne répond pas.</strong> Vérifie ta connexion Internet, puis réessaie.</p>
+      <p class="hint" title="${esc(sync.error)}">Détail : ${esc(String(sync.error).slice(0, 140))}</p><button class="btn small" id="b-retry">Réessayer</button></div>`;
   }
   const recs = [...d.recordings].sort(by("start_ms"));
   let day = "";
@@ -313,7 +315,7 @@ function renderList() {
     html += `<button class="rec" data-id="${esc(r.id)}" aria-current="${S.sel === r.id}">
       <span class="ri" title="${r.source === "upload" ? "Fichier importé" : "Enregistré avec le NotePin"}">${r.source === "upload" ? ICONS.upload : ICONS.pin}</span>
       <span class="t">${esc(recTitle(r))}</span>
-      <span class="m num">${r.profile && r.profile !== "cours" ? `<span class="pl">${esc(profileOf(r).label || "")}</span>&ensp;` : ""}${r.start_ms ? TF.format(new Date(r.start_ms)) : ""}&ensp;${fmtDur(r.duration_ms)}${r.source === "upload" ? "&ensp;importé" : ""}${r.num_speakers ? `&ensp;${r.num_speakers} voix` : ""}</span>
+      <span class="m num">${r.profile && r.profile !== "cours" ? `<span class="pl">${esc(profileOf(r).label || "")}</span>&ensp;` : ""}${r.start_ms ? TF.format(new Date(r.start_ms)) : ""}&ensp;${fmtDur(r.duration_ms)}${r.source === "upload" ? "&ensp;importé" : ""}</span>
       <span class="s">${recStatus(r)}</span>
       ${j && j.status === "running" ? `<span class="mini"><i style="width:${Math.round((j.progress || 0) * 100)}%"></i></span>` : ""}
     </button>`;
@@ -398,10 +400,12 @@ async function loadSupport(rid) {
 function renderDetail(force = false) {
   const el = $("#detail");
   if (!S.sel || !rec(S.sel)) {
-    if (force || el.dataset.for !== "") {
+    const html = welcomeHtml();
+    if (force || el.dataset.for !== "" || el.dataset.sig !== html) {
       el.dataset.for = "";
-      el.innerHTML = `<div class="empty"><div class="hero">${ICONS.hero}</div><h3>Choisis un enregistrement</h3>
-        <p>Cours, réunion, appel ou entretien : sélectionne un enregistrement à gauche pour le transcrire puis en faire une note. Les nouveaux enregistrements du NotePin arrivent tout seuls dès qu'ils sont synchronisés dans l'app Plaud.</p></div>`;
+      el.dataset.sig = html;
+      el.innerHTML = html;
+      bindWelcome(el);
     }
     return;
   }
@@ -463,6 +467,57 @@ async function setProfile(r, key) {
     renderList();
     renderDetail(true);
   } catch (e) { toast(e.message, true); }
+}
+
+function setupSteps() {
+  const d = D(), sync = d.sync || {}, w = writerOf(d.settings.writer);
+  return [
+    {
+      done: !!sync.ok,
+      title: "Connecter ton compte Plaud",
+      text: sync.ok ? `Connecté${sync.user && sync.user !== "connecté" ? ` (${sync.user})` : ""}. Les enregistrements synchronisés dans l'app Plaud arrivent tout seuls.`
+        : sync.running ? "Vérification en cours…"
+        : "Pour récupérer tes enregistrements. Une page de connexion Plaud s'ouvre dans le navigateur.",
+      action: sync.ok ? "" : `<button class="btn small primary" data-setup="plaud">Connecter Plaud</button>`,
+    },
+    {
+      done: !!w.ready,
+      title: "Choisir qui rédige les notes",
+      text: w.ready ? `${writerName(w.key)}.` : "Claude, ChatGPT, une clé API ou un modèle local.",
+      action: `<button class="btn small ${w.ready ? "quiet" : "primary"}" data-setup="writer">${w.ready ? "Changer" : "Choisir"}</button>`,
+    },
+    {
+      done: d.recordings.length > 0,
+      title: "Ajouter un premier enregistrement",
+      text: d.recordings.length ? `${d.recordings.length} enregistrement${d.recordings.length > 1 ? "s" : ""} dans la liste.`
+        : "Synchronise ton Plaud dans l'app Plaud (téléphone), ou importe un fichier audio.",
+      action: d.recordings.length ? "" : `<button class="btn small" data-setup="import">Importer un fichier audio</button>`,
+    },
+  ];
+}
+
+function welcomeHtml() {
+  const steps = setupSteps();
+  const left = steps.filter((s) => !s.done).length;
+  return `<div class="welcome">
+    <div class="hero">${ICONS.hero}</div>
+    <h3>${left ? "Bienvenue dans Notepin Studio" : "Tout est prêt"}</h3>
+    <p class="lead">${left ? "Ton Plaud enregistre, ton Mac transcrit, l'IA rédige la note. Encore " + left + " étape" + (left > 1 ? "s" : "") + " pour commencer :"
+      : "Choisis un enregistrement dans la liste pour le transcrire, puis en faire une note de cours, un compte rendu ou une synthèse."}</p>
+    <ol class="setup">${steps.map((s, i) => `<li class="${s.done ? "done" : ""}">
+      <span class="ck" aria-hidden="true">${s.done ? ICONS.check : i + 1}</span>
+      <div class="tx"><strong>${esc(s.title)}</strong><span>${esc(s.text)}</span></div>
+      ${s.action}</li>`).join("")}</ol>
+  </div>`;
+}
+
+function bindWelcome(el) {
+  el.querySelectorAll("[data-setup]").forEach((b) => (b.onclick = () => {
+    const k = b.dataset.setup;
+    if (k === "plaud") api("/api/plaud/login", { body: {} }).then((r) => toast(r.opened ? "Termine la connexion dans la fenêtre qui s'est ouverte, puis reviens ici." : `Lance dans un Terminal : ${r.command}`));
+    else if (k === "writer") openSettings("writer");
+    else if (k === "import") $("#file").click();
+  }));
 }
 
 function renderSupport() {
@@ -539,14 +594,14 @@ function renderTimeline() {
   }
   const ticks = total ? [0, total / 4, total / 2, (3 * total) / 4, total].map((t) => `<span class="num">${clock(t)}</span>`).join("") : "";
   const sp = S.speakers[r.id];
-  let voices = "";
+  let voices = "", legend = "";
   if (sp && sp.diarized && sp.timeline && sp.timeline.length && !active) {
     const span = sp.total_s || total || 1;
     const label = {};
     (sp.speakers || []).forEach((v) => (label[v.id] = v.label));
-    voices = `<div class="tl-voices" aria-label="Qui parle quand">${sp.timeline.filter(([, , k]) => k >= 0).map(([a, b, k]) =>
-      `<button style="left:${(a / span) * 100}%;width:${Math.max(((b - a) / span) * 100, 0.25)}%;background:${speakerColor(k)}" data-t="${a}" title="${esc(label[k] || "")}, ${clock(a)}" aria-label="${esc(label[k] || "")} à ${clock(a)}"></button>`).join("")}</div>
-      <div class="tl-legend">${(sp.speakers || []).filter((v) => v.id >= 0).map((v) => `<span><i style="background:${speakerColor(v.id)}"></i>${esc(v.label)} <span class="num hint">${Math.round((v.share || 0) * 100)} %</span></span>`).join("")}</div>`;
+    voices = `<div class="tl-voices main" aria-label="Qui parle quand">${sp.timeline.filter(([, , k]) => k >= 0).map(([a, b, k]) =>
+      `<button style="left:${(a / span) * 100}%;width:${Math.max(((b - a) / span) * 100, 0.25)}%;background:${speakerColor(k)}" data-t="${a}" title="${esc(label[k] || "")}, ${clock(a)}" aria-label="${esc(label[k] || "")} à ${clock(a)}"></button>`).join("")}</div>`;
+    legend = `<div class="tl-legend">${(sp.speakers || []).filter((v) => v.id >= 0).map((v) => `<span><i style="background:${speakerColor(v.id)}"></i>${esc(v.label)} <span class="num hint">${Math.round((v.share || 0) * 100)} %</span></span>`).join("")}</div>`;
   }
   let status = "";
   const j = active || activeJob(r.id, ["note", "revise"]);
@@ -561,7 +616,8 @@ function renderTimeline() {
     const m = model(tj.result.model);
     status = `<div class="tl-status"><span class="detail-txt">Transcrit avec ${esc(m ? m.label : tj.result.model)}${tj.result.rtf ? `, ${NF1.format(tj.result.rtf)}× plus vite que le temps réel` : ""}. Clique ${sp && sp.diarized ? "une prise de parole" : "un segment"} pour réécouter ce passage.</span></div>`;
   }
-  el.innerHTML = `<div class="tl-track">${segs}</div>${voices}<div class="tl-ticks">${ticks}</div>${status}`;
+  // Once voices are separated, the voices lane is the timeline: the chunk track would only repeat it.
+  el.innerHTML = `${voices || `<div class="tl-track">${segs}</div>`}<div class="tl-ticks">${ticks}</div>${legend}${status}`;
   el.querySelectorAll(".seg, .tl-voices button").forEach((s) => (s.onclick = () => play(+s.dataset.t)));
   el.querySelectorAll("[data-cancel]").forEach((b) => (b.onclick = () => cancelJob(+b.dataset.cancel)));
 }
@@ -804,8 +860,8 @@ async function renderPreview(force = false) {
   } else if (note && note.status === "done" && note.pdf_path) {
     body = `${NARROW.matches ? `<div class="pv-empty">${ICON.page}<p>${esc(skillLabel(note.skill))}, prête.</p>
         <a class="btn primary" href="/api/notes/${note.id}/file?v=${Math.round(note.updated_at)}" target="_blank">Ouvrir le PDF</a></div>`
-      : `<iframe title="Note PDF" src="/api/notes/${note.id}/file?v=${Math.round(note.updated_at)}#view=FitH"></iframe>`}
-      ${note.session_id ? `<div class="revise"><textarea class="textarea" id="f-rev" placeholder="Demande une retouche, par exemple : ajoute un exemple numérique sur la descente de gradient." aria-label="Retouche"></textarea>
+      : `<iframe title="Note PDF" src="/api/notes/${note.id}/file?v=${Math.round(note.updated_at)}#view=FitH&navpanes=0&pagemode=none"></iframe>`}
+      ${note.session_id ? `<div class="revise"><textarea class="textarea" id="f-rev" rows="1" placeholder="Demander une retouche : « ajoute un exemple sur… »" aria-label="Retouche"></textarea>
       <button class="btn" id="b-rev" ${nj ? "disabled" : ""}>Retoucher</button></div>` : ""}`;
   } else if (note && note.status === "done") {
     body = `<div class="transcript" id="md-body"><div class="inner"><p class="hint">Chargement…</p></div></div>`;
@@ -819,6 +875,11 @@ async function renderPreview(force = false) {
   const ver = $("#f-ver"); if (ver) ver.onchange = () => { S.noteSel[r.id] = +ver.value; renderPreview(true); };
   const rev = $("#b-reveal"); if (rev) rev.onclick = () => api(`/api/notes/${note.id}/reveal`, { body: {} });
   const wk = $("#b-work"); if (wk) wk.onclick = () => api(`/api/notes/${note.id}/workdir`, { body: {} });
+  const frev = $("#f-rev");
+  if (frev) {
+    frev.oninput = () => { frev.style.height = "auto"; frev.style.height = Math.min(frev.scrollHeight + 2, 160) + "px"; };
+    frev.onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("#b-rev").click(); };
+  }
   const brev = $("#b-rev");
   if (brev) brev.onclick = async () => {
     const fb = $("#f-rev").value.trim();
@@ -904,29 +965,25 @@ function openSettings(focus) {
     `<option value="${m.key}" ${cur === m.key ? "selected" : ""} ${m.usable ? "" : "disabled"}>${esc(m.label)}${m.usable ? "" : " (trop lourd)"}</option>`).join("");
   const modelJobs = d.jobs.filter((j) => j.kind === "model" && (j.status === "running" || j.status === "queued"));
   sheet.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="set-t">
-    <div class="sheet-h"><h2 id="set-t">Réglages</h2><button class="icon-btn" id="s-close" aria-label="Fermer">${ICON.close}</button></div>
+    <div class="sheet-h"><h2 id="set-t">Réglages</h2>
+      <nav class="sheet-nav" aria-label="Sections">${[["s-writer-sec", "Rédaction"], ["s-sec-types", "Enregistrements"], ["s-sec-tr", "Transcription"], ["s-sec-plaud", "Plaud"], ["s-sec-mac", "Ce Mac"]].map(([id, l]) => `<a href="#${id}" data-jump="${id}">${l}</a>`).join("")}</nav>
+      <button class="icon-btn" id="s-close" aria-label="Fermer">${ICON.close}</button></div>
     <div class="sheet-b">
-      <section><h3>Ce Mac</h3>
-        <p class="hint">${esc(d.system.chip)}, ${NF1.format(d.system.ram_gb)} Go de mémoire${d.system.apple_silicon ? "" : ". Attention : les modèles MLX demandent une puce Apple."}
-          ${d.service ? " Notepin Studio tourne en arrière-plan et démarre avec ta session." : " Notepin Studio tourne dans une fenêtre Terminal."}</p>
-        ${updateBlock(d)}
-        ${d.service ? '<div class="actions" style="margin:0 0 12px"><button class="btn small" id="s-restart">Redémarrer Notepin Studio</button><span class="hint">Si quelque chose semble bloqué.</span></div>' : ""}
-        <div class="tools">
-          ${toolRow(d.tools.mlx_audio, "Moteur MLX", "voir README")}
-          ${toolRow(d.tools.ffmpeg, "ffmpeg", "brew install ffmpeg")}
-          ${toolRow(d.tools.node, "Node.js (Plaud)", "brew install node")}
-          ${toolRow(writerOf(d.settings.writer).ready, `Rédaction : ${writerName(d.settings.writer)}`, "voir Rédaction ci-dessous")}
-          ${toolRow(!!d.tools.latex, d.tools.latex ? `LaTeX (${d.tools.latex})` : "LaTeX", "brew install tectonic")}
-        </div></section>
-      <section><h3>Plaud</h3>
+      ${S.update && S.update.available ? updateBlock(d) : ""}
+      <section id="s-writer-sec"><h3>Rédaction des notes</h3>
+        <p class="hint" style="margin:-4px 0 10px">Qui rédige les notes à partir de la transcription. La transcription reste toujours sur ton Mac ; seul son texte est envoyé au service choisi (sauf modèle local).</p>
+        <div id="s-writer"></div></section>
+      <section><h3>Mise en forme des notes</h3>
         <div class="grid2">
-          <div class="field"><label for="s-poll">Vérifier les nouveaux enregistrements toutes les</label>
-            <select class="select" id="s-poll">${[1, 2, 5, 10, 15, 30, 60].map((n) => `<option value="${n}" ${st.poll_minutes == n ? "selected" : ""}>${n} min</option>`).join("")}</select></div>
-          <div class="field"><label for="s-look">Remonter jusqu'à</label>
-            <select class="select" id="s-look">${[7, 14, 30, 60, 120, 365].map((n) => `<option value="${n}" ${st.lookback_days == n ? "selected" : ""}>${n} jours</option>`).join("")}</select></div>
+          <div class="field"><label for="s-skill">Type de séance par défaut (cours)</label>
+            <select class="select" id="s-skill">${d.skills.filter((s) => (s.profiles || ["cours"]).includes("cours")).map((s) => `<option value="${esc(s.key)}" ${st.default_skill === s.key ? "selected" : ""}>${esc(s.label)}</option>`).join("")}</select></div>
+          <div class="field"><label for="s-nl">Langue des notes</label>
+            <select class="select" id="s-nl"><option value="fr" ${st.note_language === "fr" ? "selected" : ""}>Français</option><option value="en" ${st.note_language === "en" ? "selected" : ""}>English</option></select></div>
+          <div class="field"><label for="s-tex">Moteur LaTeX</label>
+            <select class="select" id="s-tex">${[["auto", "Automatique"], ["latexmk", "latexmk + LuaLaTeX (MacTeX)"], ["xelatex", "latexmk + XeLaTeX (MacTeX)"], ["tectonic", "Tectonic"]].map(([k, l]) => `<option value="${k}" ${st.latex_engine === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
         </div>
-        <p class="hint" style="margin-top:10px">Compte : ${esc(d.sync.user || "non connecté")}. Pour changer de compte : <code>${esc(d.login_command)}</code></p></section>
-      <section><h3>Types d'enregistrement</h3>
+        <p class="hint" style="margin-top:10px">Les PDF sont copiés dans <code>${esc(d.output_dir)}</code>. Les types de note sont les dossiers de <code>skills/</code> : modifie-les ou ajoute les tiens (la ligne <code>profiles:</code> de leur SKILL.md dit pour quels types d'enregistrement ils apparaissent).</p></section>
+      <section id="s-sec-types"><h3>Types d'enregistrement</h3>
         <div class="field"><label for="s-prof">Type donné aux nouveaux enregistrements</label>
           <select class="select" id="s-prof" style="max-width:260px">${(d.profiles || []).map((p) => `<option value="${esc(p.key)}" ${st.default_profile === p.key ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select></div>
         <p class="hint">Chaque type adapte la transcription (séparation des voix), les libellés et les notes proposées : ${(d.profiles || []).map((p) => esc(p.label)).join(", ")}. Tu peux en changer pour chaque enregistrement. Pour créer tes propres types, ajoute un fichier <code>profiles.json</code> (voir le README).</p></section>
@@ -936,7 +993,7 @@ function openSettings(focus) {
         <label class="check"><input type="checkbox" id="s-ant" ${st.auto_note ? "checked" : ""}> Puis rédiger la note par défaut de leur type (compte rendu pour une réunion, note de cours pour un cours…)</label>
         <div class="field"><label for="s-min">Ignorer pour l'automatisation les enregistrements de moins de</label>
           <select class="select" id="s-min" style="max-width:200px">${[0, 2, 5, 10, 20, 30].map((n) => `<option value="${n}" ${st.auto_min_minutes == n ? "selected" : ""}>${n} min</option>`).join("")}</select></div></section>
-      <section><h3>Transcription</h3>
+      <section id="s-sec-tr"><h3>Transcription</h3>
         <div class="grid2">
           <div class="field"><label for="s-dl">Langue par défaut</label>
             <select class="select" id="s-dl">${langs.map((k) => `<option value="${k}" ${st.default_language === k ? "selected" : ""}>${esc(d.languages[k])}</option>`).join("")}</select></div>
@@ -957,24 +1014,33 @@ function openSettings(focus) {
               : j ? `<span class="hint num">${esc(j.detail || j.stage || "en attente")}</span>`
               : `<button class="btn small" data-dl="${m.key}" ${m.usable ? "" : "disabled"}>${m.builtin ? "Préparer" : "Télécharger"}</button>`}</span></div>`;
         }).join("")}</section>
-      <section id="s-writer-sec"><h3>Rédaction des notes</h3>
-        <p class="hint" style="margin:-4px 0 10px">Qui rédige les notes à partir de la transcription. La transcription reste toujours sur ton Mac ; seul son texte est envoyé au service choisi (sauf modèle local).</p>
-        <div id="s-writer"></div></section>
-      <section><h3>Notes</h3>
+      <section id="s-sec-plaud"><h3>Plaud</h3>
         <div class="grid2">
-          <div class="field"><label for="s-skill">Type de séance par défaut (cours)</label>
-            <select class="select" id="s-skill">${d.skills.filter((s) => (s.profiles || ["cours"]).includes("cours")).map((s) => `<option value="${esc(s.key)}" ${st.default_skill === s.key ? "selected" : ""}>${esc(s.label)}</option>`).join("")}</select></div>
-          <div class="field"><label for="s-nl">Langue des notes</label>
-            <select class="select" id="s-nl"><option value="fr" ${st.note_language === "fr" ? "selected" : ""}>Français</option><option value="en" ${st.note_language === "en" ? "selected" : ""}>English</option></select></div>
-          <div class="field"><label for="s-tex">Moteur LaTeX</label>
-            <select class="select" id="s-tex">${[["auto", "Automatique"], ["latexmk", "latexmk + LuaLaTeX (MacTeX)"], ["xelatex", "latexmk + XeLaTeX (MacTeX)"], ["tectonic", "Tectonic"]].map(([k, l]) => `<option value="${k}" ${st.latex_engine === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+          <div class="field"><label for="s-poll">Vérifier les nouveaux enregistrements toutes les</label>
+            <select class="select" id="s-poll">${[1, 2, 5, 10, 15, 30, 60].map((n) => `<option value="${n}" ${st.poll_minutes == n ? "selected" : ""}>${n} min</option>`).join("")}</select></div>
+          <div class="field"><label for="s-look">Remonter jusqu'à</label>
+            <select class="select" id="s-look">${[7, 14, 30, 60, 120, 365].map((n) => `<option value="${n}" ${st.lookback_days == n ? "selected" : ""}>${n} jours</option>`).join("")}</select></div>
         </div>
-        <p class="hint" style="margin-top:10px">Les PDF sont copiés dans <code>${esc(d.output_dir)}</code>. Les types de note sont les dossiers de <code>skills/</code> : modifie-les ou ajoute les tiens (la ligne <code>profiles:</code> de leur SKILL.md dit pour quels types d'enregistrement ils apparaissent).</p></section>
-      <div class="actions"><button class="btn primary" id="s-save">Enregistrer</button><button class="btn quiet" id="s-cancel">Annuler</button></div>
-    </div></div>`;
+        <p class="hint" style="margin-top:10px">Compte : ${esc(d.sync.user || "non connecté")}. Pour changer de compte : <code>${esc(d.login_command)}</code></p></section>
+      <section id="s-sec-mac"><h3>Ce Mac</h3>
+        <p class="hint">${esc(d.system.chip)}, ${NF1.format(d.system.ram_gb)} Go de mémoire${d.system.apple_silicon ? "" : ". Attention : les modèles MLX demandent une puce Apple."}
+          ${d.service ? " Notepin Studio tourne en arrière-plan et démarre avec ta session." : " Notepin Studio tourne dans une fenêtre Terminal."}</p>
+        ${S.update && S.update.available ? "" : updateBlock(d)}
+        ${d.service ? '<div class="actions" style="margin:0 0 12px"><button class="btn small" id="s-restart">Redémarrer Notepin Studio</button><span class="hint">Si quelque chose semble bloqué.</span></div>' : ""}
+        <div class="tools">
+          ${toolRow(d.tools.mlx_audio, "Moteur MLX", "voir README")}
+          ${toolRow(d.tools.ffmpeg, "ffmpeg", "brew install ffmpeg")}
+          ${toolRow(d.tools.node, "Node.js (Plaud)", "brew install node")}
+          ${toolRow(writerOf(d.settings.writer).ready, `Rédaction : ${writerName(d.settings.writer)}`, "voir Rédaction ci-dessous")}
+          ${toolRow(!!d.tools.latex, d.tools.latex ? `LaTeX (${d.tools.latex})` : "LaTeX", "brew install tectonic")}
+        </div></section>
+    </div>
+    <div class="sheet-f"><button class="btn primary" id="s-save">Enregistrer</button><button class="btn quiet" id="s-cancel">Annuler</button></div>
+  </div>`;
   sheet.hidden = false;
   const close = () => { sheet.hidden = true; sheet.innerHTML = ""; };
   $("#s-close").onclick = close;
+  sheet.querySelectorAll("[data-jump]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); $("#" + a.dataset.jump).scrollIntoView({ block: "start", behavior: "smooth" }); }));
   const rs = $("#s-restart");
   if (rs) rs.onclick = async () => {
     rs.disabled = true; rs.textContent = "Redémarrage…";
@@ -1139,6 +1205,7 @@ function render() {
     raf = 0;
     renderBar();
     renderList();
+    if (!S.sel) renderDetail(false);
     if (S.sel && rec(S.sel)) {
       renderTimeline();
       renderStep1(false);
