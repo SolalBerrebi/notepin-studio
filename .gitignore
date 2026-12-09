@@ -1,0 +1,15 @@
+# Tes données : jamais publiées
+data/
+Notes/
+profiles.json
+
+# Généré sur chaque Mac
+.venv/
+bin/
+__pycache__/
+*.pyc
+*.log
+.claude/
+
+# macOS
+.DS_Store

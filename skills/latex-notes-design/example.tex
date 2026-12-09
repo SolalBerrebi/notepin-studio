@@ -1,0 +1,155 @@
+\documentclass[11pt,a4paper]{article}
+\def\NotesLanguage{french}
+\input{preamble}
+
+\begin{document}
+
+\notestitle{Apprentissage statistique}{Régression logistique}{Lundi 1\textsuperscript{er} décembre 2026}{Séance 6 · 1\,h\,35 d'enregistrement}
+
+\begin{essentiel}
+\begin{itemize}
+  \item La régression logistique modélise $\Prob(Y=1\mid x)$ par $\sigma(w\transp x + b)$, où $\sigma$ est la sigmoïde.
+  \item On apprend $w$ en maximisant la log-vraisemblance, ce qui revient à minimiser l'entropie croisée.
+  \item Le problème est convexe mais sans solution explicite : on utilise la descente de gradient.
+  \item La frontière de décision $\{x : w\transp x + b = 0\}$ est un hyperplan.
+\end{itemize}
+\end{essentiel}
+
+\section{Du linéaire au probabiliste}\horo{02:15}
+
+On cherche à prédire une étiquette binaire $y \in \{0,1\}$ à partir de $x \in \R^d$.
+Une régression linéaire produit une valeur dans $\R$ tout entier : on la «\,écrase\,» dans $]0,1[$ pour l'interpréter comme une probabilité.
+
+\begin{definition}[Fonction sigmoïde]
+Pour $z \in \R$, on pose
+\[
+  \sigma(z) = \frac{1}{1 + e^{-z}} .
+\]
+\end{definition}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[np/axis, xmin=-6, xmax=6, ymin=-0.1, ymax=1.15, xlabel={$z$}, ylabel={$\sigma(z)$},
+  ytick={0,0.5,1}, legend style={draw=none, font=\footnotesize, at={(0.98,0.35)}, anchor=east}]
+  \addplot[domain=-6:6, samples=200, c1] {1/(1+exp(-x))};
+  \addlegendentry{$\sigma(z)$}
+  \addplot[domain=-6:6, samples=200, c2, dashed] {exp(-x)/(1+exp(-x))^2};
+  \addlegendentry{$\sigma'(z)$}
+  \addplot[np/dashed, domain=-6:6] {0.5};
+\end{axis}
+\end{tikzpicture}
+\caption{La sigmoïde et sa dérivée, maximale en $z=0$ où elle vaut $1/4$.}
+\end{figure}
+
+\begin{propriete}
+$\sigma$ est strictement croissante, $\sigma(-z) = 1 - \sigma(z)$ et $\sigma'(z) = \sigma(z)\bigl(1-\sigma(z)\bigr)$.
+\end{propriete}
+
+\begin{intuition}
+$w\transp x + b$ mesure de quel côté de la frontière se trouve $x$, et à quelle distance. La sigmoïde transforme cette « confiance » en probabilité : loin de la frontière, on est presque sûr ; sur la frontière, on hésite à 50\,\%.
+\end{intuition}
+
+\section{Le modèle}\horo{14:40}
+
+\begin{definition}[Régression logistique]
+Le modèle de régression logistique de paramètres $w \in \R^d$, $b \in \R$ suppose
+\[
+  \Prob(Y = 1 \mid X = x) = \sigma(w\transp x + b).
+\]
+\end{definition}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[node distance=9mm and 16mm]
+  \node[np/node] (x1) {$x_1$};
+  \node[np/node, below=of x1] (x2) {$x_2$};
+  \node[below=4mm of x2] (dots) {$\vdots$};
+  \node[np/node, below=4mm of dots] (xd) {$x_d$};
+  \node[np/box=accent, right=26mm of x2, yshift=-4mm, minimum width=18mm, minimum height=10mm] (sum) {$\sum_j w_j x_j + b$};
+  \node[np/box=c2, right=of sum, minimum height=10mm] (sig) {$\sigma(\cdot)$};
+  \node[right=12mm of sig] (out) {$\hat p = \Prob(Y{=}1\mid x)$};
+  \foreach \i/\w in {x1/w_1, x2/w_2, xd/w_d}
+    \draw[np/arrow] (\i) -- node[np/label, above, sloped, pos=0.45] {$\w$} (sum);
+  \draw[np/arrow] (sum) -- node[np/label, above] {$z$} (sig);
+  \draw[np/arrow] (sig) -- (out);
+  \draw[np/brace] ([xshift=-4mm]xd.south west) -- ([xshift=-4mm]x1.north west)
+    node[midway, left=6pt, np/label] {entrées};
+\end{tikzpicture}
+\caption{La régression logistique vue comme un neurone : combinaison linéaire puis activation sigmoïde.}
+\end{figure}
+
+\subsection{Estimation par maximum de vraisemblance}\horo{27:05}
+
+Avec un échantillon $(x_i, y_i)_{1 \le i \le n}$ supposé i.i.d., on note $p_i = \sigma(w\transp x_i + b)$.
+
+\begin{proposition}[Log-vraisemblance]\label{prop:ll}
+\[
+  \ell(w,b) = \sum_{i=1}^{n} \Bigl[\, y_i \log p_i + (1-y_i) \log(1-p_i) \Bigr].
+\]
+Maximiser $\ell$ équivaut à minimiser l'entropie croisée moyenne $-\tfrac1n \ell$.
+\end{proposition}
+
+\begin{demonstration}
+Chaque $Y_i$ suit une loi de Bernoulli de paramètre $p_i$, donc $\Prob(Y_i=y_i) = p_i^{y_i}(1-p_i)^{1-y_i}$. Par indépendance, la vraisemblance est le produit de ces termes ; on passe au logarithme.
+\end{demonstration}
+
+\begin{theoreme}[Gradient]
+\[
+  \nabla_w \ell = \sum_{i=1}^n (y_i - p_i)\, x_i , \qquad \frac{\partial \ell}{\partial b} = \sum_{i=1}^n (y_i - p_i).
+\]
+\end{theoreme}
+
+\begin{demonstration}
+On utilise $\sigma' = \sigma(1-\sigma)$ : $\partial_w \log p_i = (1-p_i)x_i$ et $\partial_w \log(1-p_i) = -p_i x_i$, puis on somme.
+\end{demonstration}
+
+\begin{attention}
+Il n'y a pas de formule fermée pour $\hat w$ : contrairement aux moindres carrés, annuler le gradient donne une équation non linéaire. Si les données sont linéairement séparables, $\norm{\hat w} \to \infty$ : il faut régulariser.
+\end{attention}
+
+\section{Optimisation}\horo{48:30}
+
+\begin{methode}[Descente de gradient sur l'entropie croisée]
+On part de $w_0 = 0$ et on itère $w_{t+1} = w_t + \eta \, \tfrac1n \sum_i (y_i - p_i) x_i$ avec un pas $\eta$ bien choisi.
+\end{methode}
+
+\begin{algorithm}[h]
+\caption{Régression logistique par descente de gradient}
+\KwIn{données $(x_i,y_i)$, pas $\eta$, nombre d'itérations $T$}
+$w \gets 0$, $b \gets 0$\;
+\For{$t = 1$ \KwTo $T$}{
+  $p_i \gets \sigma(w\transp x_i + b)$ pour tout $i$\;
+  $w \gets w + \eta \,\tfrac1n \sum_i (y_i - p_i)\,x_i$\;
+  $b \gets b + \eta \,\tfrac1n \sum_i (y_i - p_i)$\;
+}
+\KwOut{$w, b$}
+\end{algorithm}
+
+\begin{exemple}[En Python]
+\begin{lstlisting}[language=Python]
+import numpy as np
+
+def fit(X, y, eta=0.1, T=1000):
+    w, b = np.zeros(X.shape[1]), 0.0
+    for _ in range(T):
+        p = 1 / (1 + np.exp(-(X @ w + b)))   # probabilites predites
+        w += eta * X.T @ (y - p) / len(y)
+        b += eta * np.mean(y - p)
+    return w, b
+\end{lstlisting}
+\end{exemple}
+
+\begin{question}
+\emph{« Pourquoi pas les moindres carrés sur $p_i$ ? »} — Parce que la fonction de coût obtenue n'est plus convexe : on risque des minima locaux. L'entropie croisée garantit la convexité.
+\end{question}
+
+\begin{ajout}[Lien avec la régularisation]
+Ajouter $-\tfrac{\lambda}{2}\norm{w}^2$ à $\ell$ revient à placer un a priori gaussien sur $w$ (estimateur MAP). Cela borne $\norm{\hat w}$ même quand les classes sont séparables.
+\end{ajout}
+
+\begin{remarque}
+La fin de l'explication sur le choix de $\eta$ était inaudible \flou{passage peu clair à 1:12:40} ; à revoir dans le polycopié.
+\end{remarque}
+
+\end{document}

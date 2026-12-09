@@ -1,0 +1,343 @@
+% =====================================================================
+%  Notepin Studio — préambule des notes de cours
+%  Compatible LuaLaTeX (recommandé, via latexmk), XeLaTeX (tectonic) et pdfLaTeX.
+%  Usage :   \documentclass[11pt,a4paper]{article}
+%            \def\NotesLanguage{french}   % ou english (facultatif)
+%            \input{preamble}
+% =====================================================================
+
+\providecommand{\NotesLanguage}{french}
+
+\usepackage{iftex}
+\usepackage{etoolbox}
+\usepackage[a4paper,top=2.3cm,bottom=2.4cm,inner=2.3cm,outer=3.9cm,
+            marginparwidth=2.6cm,marginparsep=0.45cm,headheight=14pt]{geometry}
+
+% ---------- Polices ----------
+\usepackage{amsmath,mathtools}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+  \usepackage{amssymb}
+\else
+  \usepackage{fontspec}
+  \usepackage[math-style=ISO,bold-style=ISO]{unicode-math}
+  \IfFontExistsTF{LibertinusSerif-Regular.otf}{%
+    \setmainfont{LibertinusSerif}[Extension=.otf,UprightFont=*-Regular,BoldFont=*-Semibold,
+      ItalicFont=*-Italic,BoldItalicFont=*-SemiboldItalic]
+    \setsansfont{LibertinusSans}[Extension=.otf,UprightFont=*-Regular,BoldFont=*-Bold,
+      ItalicFont=*-Italic,BoldItalicFont=*-Italic,Scale=MatchLowercase]
+    \setmathfont{LibertinusMath-Regular.otf}
+  }{%
+    \IfFontExistsTF{texgyrepagella-regular.otf}{%
+      \setmainfont{texgyrepagella}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,
+        ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+      \IfFontExistsTF{texgyrepagella-math.otf}{\setmathfont{texgyrepagella-math.otf}}
+        {\setmathfont{latinmodern-math.otf}}
+    }{%
+      \setmainfont{lmroman10}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,
+        ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+      \setmathfont{latinmodern-math.otf}
+    }%
+    \IfFontExistsTF{texgyreheros-regular.otf}{%
+      \setsansfont{texgyreheros}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,
+        ItalicFont=*-italic,BoldItalicFont=*-bolditalic,Scale=MatchLowercase]}{}%
+  }
+  \IfFontExistsTF{Inconsolatazi4-Regular.otf}{%
+    \setmonofont{Inconsolatazi4}[Extension=.otf,UprightFont=*-Regular,BoldFont=*-Bold,Scale=MatchLowercase]
+  }{%
+    \IfFontExistsTF{lmmono10-regular.otf}{%
+      \setmonofont{lmmono10}[Extension=.otf,UprightFont=*-regular,Scale=MatchLowercase]}{}%
+  }
+\fi
+
+\IfFileExists{\NotesLanguage.ldf}
+  {\usepackage[\NotesLanguage]{babel}}
+  {\usepackage[provide=*,\NotesLanguage]{babel}}
+\usepackage{csquotes}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx,array,multicol}
+\usepackage{enumitem}
+\usepackage{siunitx}
+\usepackage{marginnote}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{listings}
+\ifdefstring{\NotesLanguage}{french}{\PassOptionsToPackage{french}{algorithm2e}}{}
+\usepackage[ruled,vlined,linesnumbered]{algorithm2e}
+\usepackage{caption}
+\captionsetup{font={small,sf}, labelfont={bf}, labelsep=period, justification=centering, skip=6pt}
+\DeclareCaptionFont{np}{\color{muted}}
+\captionsetup{textfont=np}
+
+% ---------- Palette ----------
+\definecolor{ink}{HTML}{1C2333}
+\definecolor{muted}{HTML}{6B7280}
+\definecolor{hairline}{HTML}{D9DDE5}
+\definecolor{paper}{HTML}{F6F7F9}
+\definecolor{accent}{HTML}{2F54C8}
+\definecolor{defc}{HTML}{2F54C8}
+\definecolor{thmc}{HTML}{5B3FB0}
+\definecolor{exc}{HTML}{17825A}
+\definecolor{warnc}{HTML}{C2410C}
+\definecolor{methc}{HTML}{0F7A72}
+\definecolor{intuc}{HTML}{B7791F}
+\definecolor{compc}{HTML}{8A5CF0}
+\definecolor{remc}{HTML}{5B6476}
+\colorlet{c1}{accent}
+\definecolor{c2}{HTML}{E0663A}
+\definecolor{c3}{HTML}{17825A}
+\definecolor{c4}{HTML}{8A5CF0}
+\definecolor{c5}{HTML}{B7791F}
+
+\color{ink}
+
+% ---------- Figures ----------
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric,shapes.misc,fit,
+  backgrounds,decorations.pathreplacing,patterns,matrix,3d,shadows.blur,intersections}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepgfplotslibrary{fillbetween,groupplots}
+\usepackage{tikz-cd}
+
+\tikzset{
+  >={Stealth[length=2.4mm]},
+  np/box/.style={draw=#1!70!black, fill=#1!8, rounded corners=3pt, line width=0.6pt,
+                 inner sep=6pt, align=center, font=\small},
+  np/box/.default=accent,
+  np/node/.style={circle, draw=#1!75!black, fill=#1!10, minimum size=7mm, inner sep=1pt, font=\small},
+  np/node/.default=accent,
+  np/arrow/.style={->, line width=0.7pt, draw=ink!80},
+  np/dashed/.style={dashed, line width=0.5pt, draw=muted},
+  np/hl/.style={draw=c2, line width=1pt},
+  np/label/.style={font=\footnotesize\sffamily, text=muted},
+  np/brace/.style={decorate, decoration={brace, amplitude=5pt}, draw=muted},
+}
+\pgfplotsset{
+  np/axis/.style={
+    axis lines=middle, axis line style={-{Stealth[length=2mm]}, ink!70},
+    tick label style={font=\scriptsize}, label style={font=\small},
+    grid=major, grid style={hairline, line width=0.3pt},
+    every axis plot/.append style={line width=1.1pt},
+    cycle list={{c1},{c2},{c3},{c4},{c5}},
+    width=0.78\linewidth, height=5.4cm, enlargelimits=0.05,
+  },
+  np/dashed/.style={dashed, line width=0.6pt, draw=muted},
+  np/hl/.style={draw=c2, line width=1.2pt},
+}
+
+% ---------- Boîtes ----------
+\usepackage[most]{tcolorbox}
+\tcbset{
+  np/base/.style={enhanced, breakable, boxrule=0pt, arc=2.5pt, outer arc=2.5pt,
+    left=9pt, right=9pt, top=6pt, bottom=6pt, before skip=10pt, after skip=10pt,
+    fonttitle=\sffamily\bfseries\small, coltitle=#1!80!black,
+    colback=#1!4!white, colframe=#1, borderline west={2.4pt}{0pt}{#1},
+    attach title to upper, after title={\quad}, parbox=false},
+}
+
+\newcounter{npbox}[section]
+\renewcommand{\thenpbox}{\ifnum\value{section}>0 \arabic{section}.\fi\arabic{npbox}}
+
+% \begin{definition}[Titre optionnel]  ...  \end{definition}
+\newcommand{\NPnumbered}[3]{% env, label, color
+  \NewDocumentEnvironment{#1}{o}{%
+    \refstepcounter{npbox}%
+    \begin{tcolorbox}[np/base=#3, title={#2~\thenpbox\IfValueT{##1}{~— ##1}}]}%
+  {\end{tcolorbox}}}
+\newcommand{\NPplain}[3]{%
+  \NewDocumentEnvironment{#1}{o}{%
+    \begin{tcolorbox}[np/base=#3, title={#2\IfValueT{##1}{~— ##1}}]}%
+  {\end{tcolorbox}}}
+
+\ifdefstring{\NotesLanguage}{english}{%
+  \NPnumbered{definition}{Definition}{defc}
+  \NPnumbered{theoreme}{Theorem}{thmc}
+  \NPnumbered{proposition}{Proposition}{thmc}
+  \NPnumbered{lemme}{Lemma}{thmc}
+  \NPnumbered{corollaire}{Corollary}{thmc}
+  \NPplain{propriete}{Property}{thmc}
+  \NPplain{exemple}{Example}{exc}
+  \NPplain{remarque}{Remark}{remc}
+  \NPplain{attention}{Watch out}{warnc}
+  \NPplain{methode}{Method}{methc}
+  \NPplain{intuition}{Intuition}{intuc}
+  \NPplain{question}{Question asked in class}{remc}
+  \def\NPcomplementlabel{Added note}%
+  \def\NPessentiellabel{Key takeaways}%
+  \def\NPprooflabel{Proof}%
+}{%
+  \NPnumbered{definition}{Définition}{defc}
+  \NPnumbered{theoreme}{Théorème}{thmc}
+  \NPnumbered{proposition}{Proposition}{thmc}
+  \NPnumbered{lemme}{Lemme}{thmc}
+  \NPnumbered{corollaire}{Corollaire}{thmc}
+  \NPplain{propriete}{Propriété}{thmc}
+  \NPplain{exemple}{Exemple}{exc}
+  \NPplain{remarque}{Remarque}{remc}
+  \NPplain{attention}{Attention}{warnc}
+  \NPplain{methode}{Méthode}{methc}
+  \NPplain{intuition}{Intuition}{intuc}
+  \NPplain{question}{Question posée en cours}{remc}
+  \def\NPcomplementlabel{Complément (ajouté, pas dit en cours)}%
+  \def\NPessentiellabel{L'essentiel}%
+  \def\NPprooflabel{Démonstration}%
+}
+
+% Ajout du rédacteur (pas dit en cours) : visuellement distinct (bord pointillé)
+% \begin{ajout}[Titre] ... \end{ajout}
+\NewDocumentEnvironment{ajout}{o}{%
+  \begin{tcolorbox}[enhanced, breakable, arc=2.5pt, boxrule=0.6pt, colframe=compc!70,
+    colback=compc!3!white, borderline={0.6pt}{0pt}{compc!70, dashed}, frame hidden,
+    left=9pt, right=9pt, top=6pt, bottom=6pt, before skip=10pt, after skip=10pt,
+    fonttitle=\sffamily\bfseries\small, coltitle=compc!85!black, attach title to upper,
+    after title={\quad}, title={\NPcomplementlabel\IfValueT{#1}{~— #1}}]}%
+  {\end{tcolorbox}}
+
+% Démonstration : sobre, avec carré final
+\NewDocumentEnvironment{demonstration}{o}{%
+  \begin{tcolorbox}[enhanced, breakable, frame hidden, boxrule=0pt, arc=0pt,
+    colback=white, borderline west={0.8pt}{0pt}{hairline}, left=10pt, right=4pt,
+    top=2pt, bottom=2pt, before skip=6pt, after skip=10pt,
+    fonttitle=\sffamily\itshape\small, coltitle=muted, attach title to upper,
+    after title={\enspace}, title={\NPprooflabel\IfValueT{#1}{~(#1)}.}]}%
+  {\hfill\tikz[baseline=-0.1ex]\draw[muted,line width=0.5pt] (0,0) rectangle (0.17,0.17);\end{tcolorbox}}
+
+% Synthèse de fin de séance
+\NewDocumentEnvironment{essentiel}{}{%
+  \begin{tcolorbox}[enhanced, breakable, arc=4pt, boxrule=0pt, colback=paper,
+    left=12pt, right=12pt, top=10pt, bottom=10pt, before skip=14pt,
+    fonttitle=\sffamily\bfseries, coltitle=accent, title=\NPessentiellabel,
+    attach boxed title to top left={yshift=-2mm, xshift=10pt},
+    boxed title style={colback=white, colframe=accent, boxrule=0.6pt, arc=2pt}]}%
+  {\end{tcolorbox}}
+
+% ---------- Réunions, appels, entretiens ----------
+% \def\NotesKind{echange} avant \input{preamble} : libellés adaptés à un échange (pas un cours).
+\ifdefined\NotesKind
+  \ifdefstring{\NotesLanguage}{english}{%
+    \def\NPcomplementlabel{Added note (not said during the conversation)}%
+    \def\NPessentiellabel{In short}%
+  }{%
+    \def\NPcomplementlabel{Complément (ajouté, pas dit pendant l'échange)}%
+    \def\NPessentiellabel{En bref}%
+  }
+\fi
+\ifdefstring{\NotesLanguage}{english}{%
+  \NPplain{decision}{Decision}{exc}
+  \NPplain{pointouvert}{Open question}{intuc}
+  \def\NPactionlabel{Action}%
+}{%
+  \NPplain{decision}{Décision}{exc}
+  \NPplain{pointouvert}{Point ouvert}{intuc}
+  \def\NPactionlabel{Action}%
+}
+% \begin{action}[Responsable · échéance] ce qu'il faut faire \end{action}
+\NPplain{action}{\NPactionlabel}{accent}
+% Citation attribuée : \begin{propos}{Marie}{12:34} texte exact \end{propos}
+\NewDocumentEnvironment{propos}{mm}{%
+  \begin{tcolorbox}[enhanced, breakable, frame hidden, boxrule=0pt, arc=0pt,
+    colback=white, borderline west={1.6pt}{0pt}{accent!55}, left=11pt, right=6pt,
+    top=3pt, bottom=3pt, before skip=8pt, after skip=8pt]\itshape « }%
+  {\upshape »\par\smallskip{\raggedleft\sffamily\footnotesize\textcolor{muted}{— #1\ifstrempty{#2}{}{, #2}}\par}\end{tcolorbox}}
+% Nom d'intervenant dans le texte : \qui{Marie}
+\newcommand{\qui}[1]{{\sffamily\bfseries\small\textcolor{ink}{#1}}}
+
+% ---------- Horodatage (renvoi vers l'enregistrement) ----------
+% \horo{12:34} dans la marge, à côté d'un titre ou d'un passage
+\newcommand{\horo}[1]{\marginnote{\sffamily\scriptsize\textcolor{muted}{\raisebox{0.1ex}{\tikz[baseline=-0.6ex]\fill[accent!60] (0,0) -- (0.16,0.09) -- (0,0.18) -- cycle;}\,#1}}}
+\newcommand{\flou}[1]{\textcolor{warnc}{\sffamily\footnotesize[#1]}}   % passage peu clair
+
+% ---------- Titres ----------
+\setcounter{secnumdepth}{3}
+\titleformat{\section}{\sffamily\Large\bfseries\color{ink}}
+  {\textcolor{accent}{\thesection}}{0.7em}{}[\vspace{2pt}{\color{hairline}\titlerule[0.6pt]}]
+\titleformat{\subsection}{\sffamily\large\bfseries\color{ink}}
+  {\textcolor{accent}{\thesubsection}}{0.6em}{}
+\titleformat{\subsubsection}{\sffamily\normalsize\bfseries\color{ink!85}}
+  {\textcolor{accent!80}{\thesubsubsection}}{0.5em}{}
+\titlespacing*{\section}{0pt}{18pt plus 4pt minus 2pt}{8pt}
+\titlespacing*{\subsection}{0pt}{14pt plus 3pt minus 2pt}{5pt}
+\setlist{itemsep=2pt, topsep=4pt, leftmargin=*}
+\setlist[itemize,1]{label={\textcolor{accent}{\small\textbullet}}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt plus 1pt}
+\linespread{1.06}
+
+% ---------- En-têtes ----------
+\newcommand{\NPcourse}{}
+\newcommand{\NPtitle}{}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyhead[L]{\sffamily\scriptsize\textcolor{muted}{\NPcourse}}
+\fancyhead[R]{\sffamily\scriptsize\textcolor{muted}{\NPtitle}}
+\fancyfoot[C]{\sffamily\scriptsize\textcolor{muted}{\thepage\,/\,\pageref*{LastPage}}}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\sffamily\scriptsize\textcolor{muted}{\thepage\,/\,\pageref*{LastPage}}}}
+
+% \notestitle{Cours}{Titre de la séance}{Date}{Méta (durée, enseignant…)}
+\newcommand{\notestitle}[4]{%
+  \renewcommand{\NPcourse}{#1}\renewcommand{\NPtitle}{#2}%
+  \thispagestyle{plain}%
+  \begin{tikzpicture}[remember picture, overlay]
+    \fill[paper] (current page.north west) rectangle ([yshift=-5.6cm]current page.north east);
+    \fill[accent] (current page.north west) rectangle ([yshift=-0.22cm]current page.north east);
+  \end{tikzpicture}%
+  \vspace*{-0.6cm}%
+  {\sffamily\small\bfseries\textcolor{accent}{\MakeUppercase{#1}}\par}
+  \vspace{4pt}
+  {\sffamily\fontsize{22}{26}\selectfont\bfseries\color{ink}#2\par}
+  \vspace{6pt}
+  {\sffamily\small\textcolor{muted}{#3\ifx\relax#4\relax\else\enspace·\enspace#4\fi}\par}
+  \vspace{1.3cm}%
+}
+
+% ---------- Code ----------
+\lstdefinestyle{np}{
+  basicstyle=\ttfamily\small, keywordstyle=\color{accent}\bfseries,
+  commentstyle=\color{muted}\itshape, stringstyle=\color{exc},
+  numbers=left, numberstyle=\tiny\color{muted}, numbersep=8pt,
+  backgroundcolor=\color{paper}, frame=none, xleftmargin=14pt,
+  breaklines=true, showstringspaces=false, tabsize=4, columns=fullflexible,
+  aboveskip=8pt, belowskip=8pt, upquote=true,
+  literate={é}{{\'e}}1 {è}{{\`e}}1 {à}{{\`a}}1 {ç}{{\c c}}1 {ê}{{\^e}}1 {ù}{{\`u}}1 {ô}{{\^o}}1 {î}{{\^i}}1,
+}
+\lstset{style=np}
+
+% ---------- Raccourcis maths ----------
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\C}{\mathbb{C}}
+\newcommand{\Esp}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
+\DeclareMathOperator{\Var}{Var}
+\DeclareMathOperator{\Cov}{Cov}
+\DeclareMathOperator*{\argmin}{arg\,min}
+\DeclareMathOperator*{\argmax}{arg\,max}
+\DeclareMathOperator{\tr}{tr}
+\DeclarePairedDelimiter{\abs}{\lvert}{\rvert}
+\DeclarePairedDelimiter{\norm}{\lVert}{\rVert}
+\DeclarePairedDelimiterX{\ps}[2]{\langle}{\rangle}{#1,#2}
+\newcommand{\dd}{\mathop{}\!\mathrm{d}}
+\newcommand{\transp}{^{\mkern-1.5mu\mathsf{T}}}
+\newcommand{\vect}[1]{\boldsymbol{#1}}
+
+\ifdefstring{\NotesLanguage}{french}{%
+  \sisetup{locale=FR}%
+  \SetKwInput{KwIn}{Entrées}\SetKwInput{KwOut}{Sortie}\SetKwInput{KwData}{Données}%
+  \SetKw{KwTo}{à}\SetKw{KwRet}{renvoyer}\SetKw{Return}{renvoyer}%
+  \SetKwFor{For}{pour}{faire}{fin}\SetKwFor{ForEach}{pour chaque}{faire}{fin}%
+  \SetKwFor{While}{tant que}{faire}{fin}\SetKwRepeat{Repeat}{répéter}{jusqu'à}%
+  \SetKwIF{If}{ElseIf}{Else}{si}{alors}{sinon si}{sinon}{fin}%
+}{\sisetup{locale=UK}}
+
+% ---------- Liens ----------
+\usepackage[hidelinks]{hyperref}
+\usepackage{bookmark}
+\usepackage[nameinlink,noabbrev]{cleveref}

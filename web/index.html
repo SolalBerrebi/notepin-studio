@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Notepin">
+  <meta name="theme-color" content="#FFFFFF">
+  <title>Notepin Studio</title>
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="bar" id="bar"></header>
+  <main class="shell">
+    <aside class="col col-list" id="list" aria-label="Enregistrements"></aside>
+    <section class="col col-detail" id="detail" aria-label="Enregistrement sélectionné"></section>
+    <section class="col col-preview" id="preview" aria-label="Aperçu"></section>
+  </main>
+  <div class="sheet-backdrop" id="sheet" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <audio id="player" preload="none"></audio>
+  <script src="/static/icons.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

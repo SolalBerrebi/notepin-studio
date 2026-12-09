@@ -1,0 +1,35 @@
+% Gabarit « impression noir et blanc » : même mise en page, couleurs en niveaux de gris.
+% Les gabarits de ce dossier apparaissent dans Notepin Studio (menu « Gabarit »).
+% Claude part de ce fichier : il garde le préambule ci-dessous et remplace le contenu.
+\documentclass[11pt,a4paper]{article}
+\def\NotesLanguage{french}
+\input{preamble}
+
+% --- surcharge des couleurs pour l'impression ---
+\definecolor{accent}{gray}{0.15}
+\definecolor{defc}{gray}{0.2}
+\definecolor{thmc}{gray}{0.1}
+\definecolor{exc}{gray}{0.35}
+\definecolor{warnc}{gray}{0.0}
+\definecolor{methc}{gray}{0.3}
+\definecolor{intuc}{gray}{0.45}
+\definecolor{compc}{gray}{0.5}
+\definecolor{remc}{gray}{0.4}
+\colorlet{c1}{black}
+\definecolor{c2}{gray}{0.45}
+\definecolor{c3}{gray}{0.6}
+\definecolor{paper}{gray}{0.96}
+
+\begin{document}
+\notestitle{Matière}{Titre de la séance}{Date}{Séance · durée}
+
+\begin{essentiel}
+\begin{itemize}
+  \item Exemple de point essentiel.
+\end{itemize}
+\end{essentiel}
+
+\section{Première partie}\horo{00:00}
+Contenu à remplacer.
+
+\end{document}
