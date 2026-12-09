@@ -1,4 +1,8 @@
-# Notepin Studio
+<p align="center">
+  <img src="web/logo.svg" width="96" height="96" alt="Logo de Notepin Studio">
+</p>
+
+<h1 align="center">Notepin Studio</h1>
 
 Ton Plaud enregistre, ton Mac transcrit, l'IA de ton choix rédige (Claude, ChatGPT, une clé API ou un modèle local) : notes de cours en PDF, comptes rendus de réunion, d'appel ou d'entretien, avec qui a dit quoi.
 
