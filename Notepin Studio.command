@@ -2,6 +2,8 @@
 # Notepin Studio : double-clique ce fichier dans le Finder.
 # Premier lancement : installe ce qui manque (avec ton accord), puis propose de tourner en arrière-plan.
 # Ensuite : ouvre simplement l'interface.
+# Sans Terminal interactif (lancé par un assistant IA ou un script) : installe tout ce qui ne demande
+# pas la personne, puis laisse les connexions (Plaud, IA) à l'écran d'accueil de l'interface.
 
 cd "$(dirname "$0")" || exit 1
 cd "$(pwd -P)" || exit 1          # chemin réel (si on passe par le raccourci)
@@ -10,14 +12,20 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/Library/TeX/texbin:$HOME/.local/b
 PORT="${NOTEPIN_PORT:-8765}"
 PLAUD_PKG="@plaud-ai/mcp@^0.3.17"
 URL="http://127.0.0.1:$PORT"
-LABEL="studio.notepin.server"
+LABEL="${NOTEPIN_LABEL:-studio.notepin.server}"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/NotepinStudio.log"
+[[ "$LABEL" != "studio.notepin.server" ]] && LOG="$HOME/Library/Logs/$LABEL.log"
+if [[ -n "${NOTEPIN_NONINTERACTIVE:-}" ]] || ! { true </dev/tty; } 2>/dev/null; then INTERACTIVE=0; else INTERACTIVE=1; fi
 TARGET="$HOME/Applications/Notepin Studio"
 
 bold() { printf "\n\033[1m%s\033[0m\n" "$*"; }
-ask() { local a; read -r -p "$1 [O/n] " a; [[ -z "$a" || "$a" =~ ^[oOyY] ]]; }
-pause_exit() { read -r -p "Appuie sur Entrée pour fermer."; exit "${1:-1}"; }
+# ask "question" [réponse sans Terminal : 0 = oui, 1 = non (défaut)]
+ask() {
+  if (( ! INTERACTIVE )); then return "${2:-1}"; fi
+  local a; read -r -p "$1 [O/n] " a </dev/tty; [[ -z "$a" || "$a" =~ ^[oOyY] ]]
+}
+pause_exit() { (( INTERACTIVE )) && read -r -p "Appuie sur Entrée pour fermer." </dev/tty; exit "${1:-1}"; }
 up() { curl -s -o /dev/null "$URL/api/settings"; }
 wait_up() { for _ in $(seq 1 "${1:-60}"); do up && return 0; sleep 0.5; done; return 1; }
 
@@ -65,6 +73,12 @@ if [[ "$(uname -m)" != "arm64" ]]; then
 fi
 
 # 1. Homebrew et outils système
+if ! command -v brew >/dev/null 2>&1 && (( ! INTERACTIVE )); then
+  bold "Homebrew manque, et son installation demande le mot de passe de la session Mac."
+  echo "La personne doit lancer elle-même, dans l'app Terminal, puis relancer l'installation :"
+  echo '  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
+  exit 2
+fi
 if ! command -v brew >/dev/null 2>&1; then
   bold "Homebrew est nécessaire pour installer ffmpeg, Node et LaTeX."
   echo "Il va demander le mot de passe de ta session Mac (rien ne s'affiche quand tu tapes, c'est normal)."
@@ -86,7 +100,7 @@ fi
 if (( ${#missing[@]} )); then
   bold "Outils manquants : ${missing[*]}"
   echo "(tectonic est un LaTeX léger qui télécharge les paquets à la demande ; MacTeX convient aussi.)"
-  if ask "Les installer avec Homebrew ?"; then
+  if ask "Les installer avec Homebrew ?" 0; then
     brew install "${missing[@]}" || pause_exit 1
   else
     echo "Certaines fonctions ne marcheront pas sans ces outils."
@@ -139,13 +153,15 @@ setup_codex() {
   codex login </dev/tty
 }
 
-if [[ ! -f data/.writer-ok && ! -f data/.claude-ok ]]; then
+if [[ ! -f data/.writer-ok && ! -f data/.claude-ok ]] && (( ! INTERACTIVE )); then
+  echo "Choix de l'IA qui rédige les notes : à faire dans l'interface (écran d'accueil ou Réglages, Rédaction)."
+elif [[ ! -f data/.writer-ok && ! -f data/.claude-ok ]]; then
   bold "Qui rédigera tes notes ?"
   echo "  1. Claude, avec ton abonnement Claude (Pro ou Max)       [conseillé]"
   echo "  2. ChatGPT, avec ton abonnement ChatGPT (Plus, Pro…)"
   echo "  3. Autre : clé API (OpenAI, Anthropic, Mistral, Gemini…) ou modèle local gratuit"
   echo "     Ça se règle ensuite dans l'interface : Réglages, Rédaction des notes."
-  read -r -p "Ton choix [1] : " choice
+  read -r -p "Ton choix [1] : " choice </dev/tty
   case "$choice" in
     2) setup_codex; set_writer codex ;;
     3) echo "D'accord : ouvre Réglages, Rédaction des notes, une fois l'interface ouverte." ;;
@@ -155,19 +171,21 @@ if [[ ! -f data/.writer-ok && ! -f data/.claude-ok ]]; then
 fi
 
 # 4. Connexion Plaud (une seule fois)
-if [[ ! -f data/.plaud-login ]]; then
+if [[ ! -f data/.plaud-login ]] && (( ! INTERACTIVE )); then
+  echo "Connexion à Plaud : à faire dans l'interface (bouton « Connecter Plaud » de l'écran d'accueil)."
+elif [[ ! -f data/.plaud-login ]]; then
   bold "Connexion à Plaud"
   echo "Une page s'ouvre dans le navigateur : connecte-toi à Plaud et autorise l'accès."
   echo "Notepin Studio lit seulement tes enregistrements et télécharge l'audio. Aucune minute de transcription Plaud n'est utilisée."
   if ask "Connecter Plaud maintenant ?"; then
-    npx -y "$PLAUD_PKG" login && touch data/.plaud-login
+    npx -y "$PLAUD_PKG" login </dev/tty && touch data/.plaud-login
   fi
 fi
 
 # 5. Accès depuis le téléphone (facultatif) : Tailscale
 TS="$(command -v tailscale || true)"
 [[ -z "$TS" && -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]] && TS=/Applications/Tailscale.app/Contents/MacOS/Tailscale
-if [[ -z "$TS" && ! -f data/.no-tailscale ]]; then
+if [[ -z "$TS" && ! -f data/.no-tailscale ]] && (( INTERACTIVE )); then
   bold "Accès depuis ton téléphone"
   echo "Tailscale relie ton Mac et ton iPhone en privé : l'appli devient accessible de partout, sans être publique."
   if ask "Installer Tailscale maintenant (Homebrew) ?"; then
@@ -232,6 +250,14 @@ PLISTEOF
   bold "Démarrage du service…"
   if wait_up 80; then
     open "$URL"
+    if (( ! INTERACTIVE )); then
+      bold "Notepin Studio est installé et tourne en arrière-plan : $URL"
+      echo "Il reste à faire par la personne, dans l'interface qui vient de s'ouvrir (écran d'accueil) :"
+      echo "  1. Connecter Plaud (bouton « Connecter Plaud ») ;"
+      echo "  2. Choisir qui rédige les notes : Claude, ChatGPT, une clé API ou un modèle local ;"
+      echo "  3. Dans l'app Plaud du téléphone, couper l'Auto-Transcribe (Réglages)."
+      exit 0
+    fi
     bold "Notepin Studio tourne en arrière-plan et redémarrera avec ta session."
     echo "Tu peux fermer cette fenêtre. Pour ouvrir l'interface : double-clique Notepin Studio.command, ou va sur $URL."
     echo "Pour arrêter le service : scripts/Arreter le service.command"
@@ -252,7 +278,7 @@ if [[ ! -f data/.no-service ]]; then
       echo "  $TARGET"
       echo "et un raccourci restera ici, au même endroit, avec tes notes et tes réglages." ;;
   esac
-  if ask "Installer le service ?"; then
+  if ask "Installer le service ?" 0; then
     install_service
   else
     touch data/.no-service

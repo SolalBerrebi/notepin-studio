@@ -44,6 +44,41 @@ Ensuite, ouvre **Notepin Studio** depuis le Launchpad ou Spotlight (Cmd + Espace
 
 Le premier usage d'un modèle de transcription le télécharge (1 à 10 Go selon le modèle) : tu peux le précharger dans Réglages, Modèles installés.
 
+### Installer avec Claude (ou une autre IA)
+
+Colle le lien de cette page dans une conversation avec Claude, ChatGPT ou une autre IA, et demande : **« Installe Notepin Studio sur mon Mac et guide-moi. »** Elle suit les instructions ci-dessous.
+
+<details open>
+<summary><strong>Instructions pour l'assistant IA</strong></summary>
+
+Tu aides une personne, souvent non technicienne, à installer Notepin Studio sur son Mac. Réponds dans sa langue, étape par étape, sans jargon.
+
+**1. Vérifie les prérequis avec elle** (pose les questions, ne suppose pas) :
+- Mac à puce Apple (menu Pomme, « À propos de ce Mac » : puce M1, M2, M3, M4…) et macOS 14 ou plus récent. Sinon, la transcription ne fonctionnera pas : dis-le et arrête-toi.
+- Un compte Plaud avec des enregistrements synchronisés dans l'app Plaud.
+- Qui rédigera les notes : abonnement Claude (Pro ou Max), abonnement ChatGPT (Plus, Pro…), une clé API, ou un modèle local. Un seul suffit ; ça se choisit après l'installation.
+- Environ 15 Go d'espace libre.
+
+**2. Lance l'installation.** Une seule commande, toujours la même :
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SolalBerrebi/notepin-studio/main/install.sh | bash
+```
+
+- **Si tu peux exécuter des commandes sur son Mac** (Claude Code, agent avec terminal) : exécute-la toi-même. Sans Terminal interactif, l'installateur ne pose aucune question : il installe tout ce qui ne demande pas la personne (outils, Python, modèle de séparation des voix au premier usage), démarre Notepin Studio en arrière-plan et ouvre l'interface. Compte 5 à 20 minutes ; laisse-la tourner (délai d'attente long). S'il s'arrête avec le code 2, Homebrew manque : son installation demande le mot de passe de la session, donc demande à la personne de coller elle-même la commande ci-dessus dans l'app Terminal, puis reprends.
+- **Sinon** (conversation seule) : explique-lui comment ouvrir l'app Terminal (Cmd + Espace, taper « Terminal », Entrée), coller la commande, puis appuyer sur Entrée. Préviens-la que : Entrée = oui à chaque question ; le mot de passe du Mac ne s'affiche pas quand on le tape (c'est normal) ; une page de connexion Plaud puis une connexion à l'IA choisie s'ouvrent dans le navigateur ; avec Claude Code, il faut taper `/exit` une fois connecté pour revenir à l'installation.
+
+**3. Termine dans l'interface** (http://127.0.0.1:8765, elle s'ouvre toute seule ; ensuite, l'app « Notepin Studio » est dans le Launchpad). L'écran d'accueil liste ce qu'il reste à faire, avec un bouton pour chaque étape : connecter Plaud, choisir qui rédige les notes (Réglages, Rédaction des notes), ajouter un premier enregistrement. Rappelle-lui de couper l'**Auto-Transcribe** dans les réglages de l'app Plaud du téléphone.
+
+**À ne pas faire :**
+- Ne lance rien avec `sudo`, n'installe pas dans le Bureau, Documents ou Téléchargements (le service d'arrière-plan n'y a pas accès) : l'installateur choisit `~/Applications/Notepin Studio`.
+- Ne demande jamais de clé API, mot de passe ou code dans la conversation : la personne les saisit elle-même dans l'interface (les clés vont dans le Trousseau macOS).
+- Ne modifie pas les fichiers de l'application : les mises à jour se font depuis l'interface (pastille « Mise à jour disponible »).
+
+**En cas de problème :** le journal est `~/Library/Logs/NotepinStudio.log` (lis les 40 dernières lignes) ; la section [Dépannage](#dépannage) couvre les cas courants. Relancer la commande d'installation est sans risque : elle met à jour et reprend là où ça s'est arrêté, sans toucher aux notes ni aux réglages.
+
+</details>
+
 ### Mettre à jour
 
 Quand une nouvelle version sort, une pastille **Mise à jour disponible** apparaît en haut : clique, puis **Mettre à jour**. Tes notes, réglages et modèles sont conservés. Tu peux aussi relancer la commande d'installation.

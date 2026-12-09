@@ -12,7 +12,12 @@ REPO="${NOTEPIN_REPO:-https://github.com/SolalBerrebi/notepin-studio.git}"
 DIR="${NOTEPIN_DIR:-$HOME/Applications/Notepin Studio}"
 
 bold() { printf "\n\033[1m%s\033[0m\n" "$*"; }
-ask() { local a; read -r -p "$1 [O/n] " a </dev/tty; [[ -z "$a" || "$a" =~ ^[oOyY] ]]; }
+# Sans Terminal interactif (lancé par un assistant IA ou un script), on ne pose aucune question.
+if [[ -n "${NOTEPIN_NONINTERACTIVE:-}" ]] || ! { true </dev/tty; } 2>/dev/null; then INTERACTIVE=0; else INTERACTIVE=1; fi
+ask() {
+  if (( ! INTERACTIVE )); then return "${2:-1}"; fi
+  local a; read -r -p "$1 [O/n] " a </dev/tty; [[ -z "$a" || "$a" =~ ^[oOyY] ]]
+}
 fail() { printf "\n\033[31m%s\033[0m\n" "$*"; exit 1; }
 
 bold "Installation de Notepin Studio"
@@ -33,6 +38,13 @@ if [[ -x /opt/homebrew/bin/brew ]]; then
   eval "$(/opt/homebrew/bin/brew shellenv)"
 elif [[ -x /usr/local/bin/brew ]]; then
   eval "$(/usr/local/bin/brew shellenv)"
+fi
+if ! command -v brew >/dev/null 2>&1 && (( ! INTERACTIVE )); then
+  bold "Homebrew manque, et son installation demande le mot de passe de la session Mac."
+  echo "La personne doit lancer elle-même, dans l'app Terminal (Cmd + Espace, « Terminal »), puis relancer cette installation :"
+  echo '  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
+  echo "(ou, plus simple, coller directement dans le Terminal la commande d'installation de Notepin Studio : elle s'occupe de tout)."
+  exit 2
 fi
 if ! command -v brew >/dev/null 2>&1; then
   bold "Étape 1/3 : Homebrew"
@@ -67,4 +79,7 @@ chmod +x "$DIR/Notepin Studio.command" "$DIR/scripts/"*.command 2>/dev/null
 bold "Étape 3/3 : configuration"
 echo "L'assistant va installer le reste (quelques minutes) et te demander de connecter Plaud et Claude."
 cd "$DIR" || exit 1
-exec bash "Notepin Studio.command" </dev/tty
+if (( INTERACTIVE )); then
+  exec bash "Notepin Studio.command" </dev/tty
+fi
+NOTEPIN_NONINTERACTIVE=1 exec bash "Notepin Studio.command" </dev/null
